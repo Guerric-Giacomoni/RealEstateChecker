@@ -117,6 +117,7 @@ export default function DvfMap({
   return (
     <div className="h-[360px] w-full overflow-hidden rounded-xl border border-line">
       <MapContainer
+        preferCanvas
         center={center}
         zoom={13}
         scrollWheelZoom={false}
@@ -126,7 +127,7 @@ export default function DvfMap({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <FitBounds points={points} />
+        <FitBounds points={drawnArea ?? points} />
         {drawable && onDraw && <DrawControl onDraw={onDraw} />}
         {drawnArea && drawnArea.length >= 3 && (
           <Polygon

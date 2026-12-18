@@ -37,6 +37,7 @@ export function TabAcheterLouer() {
   const similarRent = a.monthlyRent + similarCharges;
   const actualRent = a.currentRent + a.currentRentCharges;
 
+  const hasCurrent = a.currentRent > 0 && a.currentSurface > 0;
   const perM2Actual = a.currentSurface > 0 ? actualRent / a.currentSurface : 0;
   const perM2Similar = a.surface > 0 ? similarRent / a.surface : 0;
   const perM2Buy = a.surface > 0 ? monthlyBuy / a.surface : 0;
@@ -52,7 +53,7 @@ export function TabAcheterLouer() {
             </div>
             {be !== null ? (
               <>
-                <div className="mt-1 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">
+                <div className="report-result mt-1 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">
                   L&apos;achat devient plus intéressant après{" "}
                   <span className="text-navy-600">{fmtYears(be)}</span>
                 </div>
@@ -64,7 +65,7 @@ export function TabAcheterLouer() {
               </>
             ) : (
               <>
-                <div className="mt-1 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">
+                <div className="report-result mt-1 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">
                   Louer un bien équivalent reste plus avantageux sur{" "}
                   <span className="text-warn">30 ans</span>
                 </div>
@@ -81,8 +82,9 @@ export function TabAcheterLouer() {
               <Badge tone={buyingBetter ? "good" : "warn"}>Durée envisagée {stay} ans</Badge>
             </div>
             <p className="mt-2 text-[11.5px] text-faint">
-              Votre logement actuel ({a.currentSurface} m², {eurMonth(actualRent)}) est plus petit —
-              voir le scénario « Continuer à louer » ci-dessous.
+              {hasCurrent
+                ? `Logement actuel : ${a.currentSurface} m², ${eurMonth(actualRent)}.`
+                : "Renseignez votre loyer et votre surface dans Situation locative pour comparer avec votre logement actuel."}
             </p>
           </div>
 
@@ -144,7 +146,7 @@ export function TabAcheterLouer() {
           series={[
             { key: "buy", label: "Acheter", color: "#108971", area: true },
             { key: "rentSim", label: "Louer similaire", color: "#b45309" },
-            { key: "rentAct", label: "Louer actuel", color: "#94a3b8", dashed: true },
+            ...(hasCurrent ? [{ key: "rentAct", label: "Louer actuel", color: "#94a3b8", dashed: true }] : []),
           ]}
           yFormat={(v) => eur(v)}
           zeroLine
@@ -187,7 +189,7 @@ export function TabAcheterLouer() {
         <div className="space-y-4">
           <SectionHeading hint="Vous restez locataire et placez votre capital">Louer</SectionHeading>
 
-          <Card>
+          {hasCurrent && <Card>
             <CardTitle hint={`${a.currentSurface} m² · ${perM2(perM2Actual)} · sur ${stay} ans`}>
               <ScenarioBadge n={1} tone="warn" />
               Continuer à louer (logement actuel)
@@ -206,7 +208,7 @@ export function TabAcheterLouer() {
             />
             <Row label="Gains des placements" value={eur(atAct.renterGains)} tone="pos" />
             <Row label="Patrimoine net" value={eur(atAct.rentWealth)} strong divider />
-          </Card>
+          </Card>}
 
           <Card>
             <CardTitle hint={`${a.surface} m² · ${perM2(perM2Similar)} · sur ${stay} ans`}>
@@ -297,14 +299,14 @@ export function TabAcheterLouer() {
               value={a.monthlyRent}
               step={10}
               suffix="€"
-              hint="estimé des comparables"
-              info="Loyer de marché du bien que vous achèteriez — c'est la vraie base de comparaison avec l'achat (louer le même logement plutôt que votre logement actuel plus petit)."
+              hint="hypothèse hors charges"
+              info="Estimation du loyer hors charges pour un logement équivalent au bien acheté."
               onChange={(v) => set("monthlyRent", v)}
             />
             <NumberField label="Durée envisagée" value={a.plannedStayYears} step={1} suffix="ans" onChange={(v) => set("plannedStayYears", v)} />
           </div>
           <div className="mt-4 border-t border-line pt-3">
-            <Row label="Coût mensuel — logement actuel" value={eurMonth(actualRent)} strong />
+            {hasCurrent && <Row label="Coût mensuel — logement actuel" value={eurMonth(actualRent)} strong />}
             <Row label="Coût mensuel — louer similaire" value={eurMonth(similarRent)} strong />
             <Row label="Coût mensuel — en achat" value={eurMonth(monthlyBuy)} strong />
           </div>

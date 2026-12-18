@@ -122,6 +122,7 @@ export default function ExplorerMap({
   return (
     <div className="h-[480px] w-full overflow-hidden rounded-xl border border-line">
       <MapContainer
+        preferCanvas
         center={cityCenter ?? [46.6, 2.5]}
         zoom={cityCenter ? 13 : 6}
         scrollWheelZoom

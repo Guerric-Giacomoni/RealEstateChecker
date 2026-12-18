@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { Icon } from "@/components/Brand";
 import dynamic from "next/dynamic";
 import type { LatLngBoundsExpression } from "leaflet";
+import { fetchSales } from "@/lib/dvf-client";
 import type { DvfComp } from "@/lib/types";
 import { pointInPolygon, type Ring } from "@/lib/geo";
 import { eur, eurM2, int, monthYear } from "@/lib/format";
@@ -25,7 +26,8 @@ type Commune = {
   code: string;
   codesPostaux: string[];
   centre?: { coordinates: [number, number] };
-  contour?: { type: string; coordinates: number[][][] };
+  contour?: { type: "Polygon"; coordinates: number[][][] }
+    | { type: "MultiPolygon"; coordinates: number[][][][] };
 };
 
 /** median of a numeric array (0 when empty). */
@@ -36,19 +38,11 @@ function median(nums: number[]): number {
   return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
 }
 
-/** GeoJSON polygon ([lon,lat]) → Leaflet bounds ([lat,lon] pairs). */
-function contourToBounds(c: Commune["contour"]): LatLngBoundsExpression | null {
-  if (!c?.coordinates?.length) return null;
-  const pts: [number, number][] = [];
-  for (const ringG of c.coordinates) for (const [lon, lat] of ringG) pts.push([lat, lon]);
-  return pts.length ? pts : null;
-}
-
-/** Outer ring of a commune contour as a [lat,lon] ring (for the DVF query). */
-function contourToRing(c: Commune["contour"]): Ring | null {
-  const outer = c?.coordinates?.[0];
-  if (!outer?.length) return null;
-  return outer.map(([lon, lat]) => [lat, lon] as [number, number]);
+/** Preserve all parts of a commune, including interior holes. */
+function communePolygons(c: Commune["contour"]): Ring[][] {
+  if (!c?.coordinates.length) return [];
+  const parts = c.type === "MultiPolygon" ? c.coordinates : [c.coordinates];
+  return parts.map((rings) => rings.map((ring) => ring.map(([lon, lat]) => [lat, lon] as [number, number])));
 }
 
 export function ZoneExplorer() {
@@ -62,7 +56,9 @@ export function ZoneExplorer() {
   const [surfaceMax, setSurfaceMax] = useState("");
 
   // --- Map / results state ---
-  const [submitted, setSubmitted] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => () => request.current?.abort(), []);
   const [drawnArea, setDrawnArea] = useState<Ring | null>(null);
   // All sold properties in the chosen city (fetched once on "Afficher la carte").
   const [cityComps, setCityComps] = useState<DvfComp[]>([]);
@@ -71,7 +67,12 @@ export function ZoneExplorer() {
   const [colorMode, setColorMode] = useState<ColorMode>("budget");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  const results = useRef<HTMLDivElement>(null);
   const selectedRowRef = useRef<HTMLTableRowElement | null>(null);
+
+  useEffect(() => {
+    if (loaded) results.current?.scrollIntoView({ block: "start" });
+  }, [loaded]);
 
   useEffect(() => {
     selectedRowRef.current?.scrollIntoView({ block: "nearest" });
@@ -108,7 +109,8 @@ export function ZoneExplorer() {
     const c = commune?.centre?.coordinates;
     return c ? [c[1], c[0]] : null;
   }, [commune]);
-  const cityBounds = useMemo(() => contourToBounds(commune?.contour), [commune]);
+  const polygons = useMemo(() => communePolygons(commune?.contour), [commune]);
+  const cityBounds = useMemo<LatLngBoundsExpression>(() => polygons.flat(2), [polygons]);
 
   // Displayed set: the whole city, narrowed to the drawn zone once one exists.
   const comps = useMemo(
@@ -128,6 +130,7 @@ export function ZoneExplorer() {
     : 0;
 
   const pickCommune = (c: Commune) => {
+    clearResults();
     setCommune(c);
     setQuery(c.nom);
     setSuggestions([]);
@@ -137,79 +140,71 @@ export function ZoneExplorer() {
   // the user later draws just filters this set client-side (no extra request).
   const showMap = async () => {
     if (!commune) return;
-    const ring = contourToRing(commune.contour);
-    if (!ring) return;
-    setSubmitted(true);
+    const controller = new AbortController();
+    request.current?.abort();
+    request.current = controller;
+    setError(false);
     setDrawnArea(null);
     setSelectedId(null);
     setLoading(true);
     setLoaded(false);
     try {
-      const r = await fetch("/api/dvf/zone", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          polygon: ring,
-          roomsMin: roomsMin ? Number(roomsMin) : undefined,
-          surfaceMin: surfaceMin ? Number(surfaceMin) : undefined,
-          surfaceMax: surfaceMax ? Number(surfaceMax) : undefined,
-        }),
-      });
-      const data = r.ok ? await r.json() : { comps: [] };
-      setCityComps(Array.isArray(data.comps) ? data.comps : []);
-    } catch {
-      setCityComps([]);
-    } finally {
-      setLoading(false);
+      if (!polygons.length) throw new Error("Missing commune boundary");
+      const sales = await fetchSales({
+        polygons,
+        roomsMin: roomsMin ? Number(roomsMin) : undefined,
+        surfaceMin: surfaceMin ? Number(surfaceMin) : undefined,
+        surfaceMax: surfaceMax ? Number(surfaceMax) : undefined,
+      }, controller.signal);
+      if (controller.signal.aborted) return;
+      setCityComps(sales);
       setLoaded(true);
+    } catch {
+      if (!controller.signal.aborted) setError(true);
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
     }
+  };
+
+  const clearResults = () => {
+    request.current?.abort();
+    setLoading(false);
+    setError(false);
+    setLoaded(false);
   };
 
   const belowBudget = comps.filter((c) => c.price <= budget).length;
 
   return (
-    <div className="mx-auto max-w-[1100px] px-5 py-6">
-      {/* Header */}
-      <div className="mb-5 flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[22px] font-bold tracking-[-0.01em] text-ink">Explorer une zone</h1>
-          <p className="mt-0.5 text-[13px] text-muted">
-            Choisissez une ville, tracez un périmètre sur la carte, et voyez les biens
-            réellement vendus à l&apos;intérieur (DVF 2025).
-          </p>
-        </div>
-        <Link
-          href="/"
-          className="shrink-0 rounded-lg border border-line px-3 py-2 text-[12.5px] font-medium text-slate-600 transition hover:bg-slate-50"
-        >
-          ← Accueil
-        </Link>
-      </div>
-
-      {/* Form */}
-      <Card>
-        <CardTitle hint="Les filtres s'appliquent aux ventes trouvées dans la zone">
-          Critères
-        </CardTitle>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="home-wrap zone-content">
+      <form className="zone-search" aria-label="Rechercher des ventes" onSubmit={(e) => {
+        e.preventDefault();
+        if (!loading) showMap();
+      }}>
+        <div className="zone-fields">
           {/* Commune autocomplete */}
-          <label className="relative sm:col-span-2 lg:col-span-1">
-            <span className="mb-1 block text-[12px] font-medium text-muted">Ville</span>
+          <div className="zone-city">
+            <label htmlFor="commune">Commune</label>
+            <Icon name="pin" size={19} />
             <input
+              id="commune"
               type="text"
+              autoComplete="off"
               value={query}
-              placeholder="Bayeux, Paris 15e…"
+              placeholder="Rechercher une ville…"
               onChange={(e) => {
+                clearResults();
+                setSuggestions([]);
                 setQuery(e.target.value);
                 setCommune(null);
               }}
-              className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-navy-400 focus:ring-2 focus:ring-navy-100"
             />
             {suggestions.length > 0 && (
               <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-line bg-white shadow-lg">
                 {suggestions.map((c) => (
                   <li key={c.code}>
                     <button
+                      type="button"
                       onClick={() => pickCommune(c)}
                       className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] text-slate-700 transition hover:bg-navy-50"
                     >
@@ -222,75 +217,82 @@ export function ZoneExplorer() {
                 ))}
               </ul>
             )}
-          </label>
+          </div>
 
           <label>
-            <span className="mb-1 block text-[12px] font-medium text-muted">Budget (€)</span>
+            <span>Budget (€)</span>
             <input
               type="number"
               value={budget}
               min={0}
-              step={10_000}
+              step="any"
               onChange={(e) => setBudget(Number(e.target.value) || 0)}
-              className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-navy-400 focus:ring-2 focus:ring-navy-100"
             />
           </label>
 
           <label>
-            <span className="mb-1 block text-[12px] font-medium text-muted">Pièces (min.)</span>
+            <span>Pièces (min.)</span>
             <input
               type="number"
               value={roomsMin}
               min={0}
-              placeholder="indifférent"
-              onChange={(e) => setRoomsMin(e.target.value)}
-              className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-navy-400 focus:ring-2 focus:ring-navy-100"
+              placeholder="Indifférent"
+              onChange={(e) => { clearResults(); setRoomsMin(e.target.value); }}
             />
           </label>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="zone-area">
             <label>
-              <span className="mb-1 block text-[12px] font-medium text-muted">m² min.</span>
+              <span>Min. (m²)</span>
               <input
                 type="number"
                 value={surfaceMin}
                 min={0}
                 placeholder="—"
-                onChange={(e) => setSurfaceMin(e.target.value)}
-                className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-navy-400 focus:ring-2 focus:ring-navy-100"
+                onChange={(e) => { clearResults(); setSurfaceMin(e.target.value); }}
               />
             </label>
             <label>
-              <span className="mb-1 block text-[12px] font-medium text-muted">m² max.</span>
+              <span>Max. (m²)</span>
               <input
                 type="number"
                 value={surfaceMax}
                 min={0}
                 placeholder="—"
-                onChange={(e) => setSurfaceMax(e.target.value)}
-                className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-navy-400 focus:ring-2 focus:ring-navy-100"
+                onChange={(e) => { clearResults(); setSurfaceMax(e.target.value); }}
               />
             </label>
           </div>
-        </div>
-
-        <div className="mt-4 flex items-center gap-3">
-          <button
-            onClick={showMap}
-            disabled={!commune || loading}
-            className="rounded-lg bg-navy-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-navy-700 disabled:opacity-50"
-          >
-            {loading ? "Chargement…" : "Afficher la carte"}
+          <button type="submit" disabled={!commune || loading}>
+            {loading ? "Chargement…" : "Afficher la carte"} <Icon name="arrow" />
           </button>
-          {!commune && (
-            <span className="text-[12px] text-faint">Sélectionnez une ville dans la liste.</span>
-          )}
         </div>
-      </Card>
+        {error && <p role="alert" className="mt-3 text-sm text-bad">Impossible de charger toutes les ventes. Réessayez.</p>}
+      </form>
+
+      {!loaded && (
+        <section className="home-features zone-guide" aria-label="Comment explorer les ventes">
+          <article>
+            <span><Icon name="pin" size={25} /></span>
+            <h2>Choisissez une commune</h2>
+            <p>Sélectionnez une ville dans la liste et précisez la surface ou le nombre de pièces.</p>
+          </article>
+          <article>
+            <span><Icon name="map" size={25} /></span>
+            <h2>Tracez votre zone</h2>
+            <p>Dessinez un périmètre sur la carte pour isoler les rues qui vous intéressent.</p>
+          </article>
+          <article>
+            <span><Icon name="chart" size={25} /></span>
+            <h2>Comparez les ventes</h2>
+            <p>Consultez le prix médian au m² et repérez les biens vendus dans votre budget.</p>
+          </article>
+        </section>
+      )}
 
       {/* Map + draw + filter */}
-      {submitted && commune && (
-        <div className="mt-5">
+      {loaded && commune && (
+        <div ref={results} className="isolate mt-5 scroll-mt-4">
           <Card>
             <CardTitle
               hint={

@@ -10,8 +10,6 @@ import type { DvfComp } from "./types";
  *  - by radius       : needs lat/lon on the rows (from the geo-dvf source) and a
  *                      subject point; more accurate than a whole postal code
  *
- * No hard cap on the comparable set — the médian/moyen stats are computed over
- * every matching sale — but a generous ceiling guards the payload.
  */
 let client: Client | null = null;
 
@@ -24,11 +22,13 @@ function getClient(): Client {
   return client;
 }
 
-const MAX_ROWS = 2000; // payload guardrail; real sectors are far smaller
+const PAGE_SIZE = 2000;
 const fullAddress = (adresse: unknown, ville: unknown) =>
   [adresse, ville].filter(Boolean).join(", ");
 
 type Row = {
+  id: number;
+  type: string;
   price: unknown;
   surface: unknown;
   rooms: unknown;
@@ -56,116 +56,73 @@ function toComp(r: Row, id: string, label: string, distance: number | null = nul
   };
 }
 
-const typeCode = (t: string) => (/maison/i.test(t) ? "M" : "A");
+
 const typeLabel = (code: string) => (code === "M" ? "Maison" : "Appartement");
 
-/** Every comparable sale for a postal code + type (whole sector, for stats). */
-export async function queryDvfComparables(
-  cp: string,
-  propertyType: string,
-  _surface: number,
-  limit = MAX_ROWS,
-): Promise<DvfComp[]> {
-  const type = typeCode(propertyType);
-  const rs = await getClient().execute({
-    sql: `select price, surface, rooms, month, adresse, ville, lat, lon,
+// Page *candidates* by stable SQLite rowid. Even an entirely filtered-out
+// bounding-box page may be followed by matches. The dataset is a static import.
+async function salesPage(where: string, args: (string | number)[], after: number) {
+  const result = await getClient().execute({
+    sql: `select rowid as id, price, surface, rooms, month, adresse, ville, lat, lon, type,
                  round(price * 1.0 / surface) as price_m2
-          from sales where cp = ? and type = ?
-          order by month desc limit ?`,
-    args: [cp, type, limit],
+          from sales where rowid > ? and ${where}
+          order by rowid limit ?`,
+    args: [after, ...args, PAGE_SIZE + 1],
   });
-  const label = typeLabel(type);
-  return rs.rows.map((r, i) => toComp(r as unknown as Row, `dvf-${cp}-${i}`, label));
+  const rows = result.rows.slice(0, PAGE_SIZE) as unknown as Row[];
+  return {
+    comps: rows.map((r) => toComp(r, `dvf-${r.id}`, typeLabel(r.type))),
+    next: result.rows.length > PAGE_SIZE ? Number(rows[PAGE_SIZE - 1].id) : null,
+  };
 }
 
-/**
- * Comparable sales within `radiusKm` of a point. Filters on a lat/lon bounding
- * box in SQL, then refines with the haversine distance in JS (SQLite has no
- * trig). Returns rows sorted by distance, with `distance` set.
- */
+export function queryDvfComparables(cp: string, type: string, after = 0) {
+  return salesPage("cp = ? and type = ?", [cp, type], after);
+}
+
 export async function queryDvfByRadius(
-  lat: number,
-  lon: number,
-  propertyType: string,
-  radiusKm: number,
-  limit = MAX_ROWS,
-): Promise<DvfComp[]> {
-  const type = typeCode(propertyType);
-  const dLat = radiusKm / 111; // ~111 km per degree of latitude
-  const dLon = radiusKm / (111 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
-  const rs = await getClient().execute({
-    sql: `select price, surface, rooms, month, adresse, ville, lat, lon,
-                 round(price * 1.0 / surface) as price_m2
-          from sales
-          where type = ? and lat is not null
-            and lat between ? and ? and lon between ? and ?
-          limit ?`,
-    args: [type, lat - dLat, lat + dLat, lon - dLon, lon + dLon, MAX_ROWS],
+  lat: number, lon: number, type: string, radiusKm: number, after = 0,
+) {
+  const angle = radiusKm / 6371;
+  const dLat = angle * 180 / Math.PI;
+  const dLon = Math.asin(Math.min(1, Math.sin(angle) / Math.cos(lat * Math.PI / 180))) * 180 / Math.PI;
+  const page = await salesPage(
+    "type = ? and lat between ? and ? and lon between ? and ?",
+    [type, lat - dLat, lat + dLat, lon - dLon, lon + dLon], after,
+  );
+  page.comps = page.comps.filter((c) => {
+    c.distance = haversineKm(lat, lon, c.lat!, c.lon!);
+    return c.distance <= radiusKm;
   });
-
-  const label = typeLabel(type);
-  return rs.rows
-    .map((r) => {
-      const row = r as unknown as Row;
-      const d = haversineKm(lat, lon, Number(row.lat), Number(row.lon));
-      return toComp(row, "", label, d);
-    })
-    .filter((c) => (c.distance ?? Infinity) <= radiusKm)
-    .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
-    .slice(0, limit)
-    .map((c, i) => ({ ...c, id: `dvf-rad-${i}` }));
+  return page;
 }
 
-/**
- * Comparable sales inside a free-form polygon (a map-drawn zone). Filters on the
- * ring's lat/lon bounding box in SQL — SQLite can't do point-in-polygon — then
- * refines in JS with a ray-casting test. Both property types are returned
- * (apartments and houses mixed), each tagged with its own label.
- */
 export async function queryDvfByPolygon(
-  ring: Ring,
-  opts: { roomsMin?: number; surfaceMin?: number; surfaceMax?: number } = {},
-  limit = MAX_ROWS,
-): Promise<DvfComp[]> {
-  if (ring.length < 3) return [];
-  const [minLat, minLon, maxLat, maxLon] = ringBounds(ring);
-
-  const where: string[] = [
-    "lat is not null",
-    "lat between ? and ?",
-    "lon between ? and ?",
-  ];
-  const args: (number | string)[] = [minLat, maxLat, minLon, maxLon];
-  if (opts.roomsMin != null) {
-    where.push("rooms >= ?");
-    args.push(opts.roomsMin);
+  polygons: Ring[][],
+  opts: { roomsMin?: number; surfaceMin?: number; surfaceMax?: number; type?: string } = {},
+  after = 0,
+) {
+  const bounds = ringBounds(polygons.flatMap(([outer]) => outer));
+  const where = ["lat between ? and ?", "lon between ? and ?"];
+  const args: (number | string)[] = [bounds[0], bounds[2], bounds[1], bounds[3]];
+  for (const [condition, value] of [
+    ["type = ?", opts.type],
+    ["rooms >= ?", opts.roomsMin],
+    ["surface >= ?", opts.surfaceMin],
+    ["surface <= ?", opts.surfaceMax],
+  ] as const) {
+    if (value != null) {
+      where.push(condition);
+      args.push(value);
+    }
   }
-  if (opts.surfaceMin != null) {
-    where.push("surface >= ?");
-    args.push(opts.surfaceMin);
-  }
-  if (opts.surfaceMax != null) {
-    where.push("surface <= ?");
-    args.push(opts.surfaceMax);
-  }
-  args.push(MAX_ROWS);
 
-  const rs = await getClient().execute({
-    sql: `select price, surface, rooms, month, adresse, ville, lat, lon, type,
-                 round(price * 1.0 / surface) as price_m2
-          from sales
-          where ${where.join(" and ")}
-          limit ?`,
-    args,
-  });
-
-  return rs.rows
-    .map((r) => r as unknown as Row & { type: unknown })
-    .filter((row) => pointInPolygon(Number(row.lat), Number(row.lon), ring))
-    .slice(0, limit)
-    .map((row, i) =>
-      toComp(row, `dvf-zone-${i}`, typeLabel(String(row.type) === "M" ? "M" : "A")),
-    );
+  const page = await salesPage(where.join(" and "), args, after);
+  page.comps = page.comps.filter((c) => polygons.some((rings) =>
+    pointInPolygon(c.lat!, c.lon!, rings[0]) &&
+    !rings.some((ring, i) => i > 0 && pointInPolygon(c.lat!, c.lon!, ring))
+  ));
+  return page;
 }
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {

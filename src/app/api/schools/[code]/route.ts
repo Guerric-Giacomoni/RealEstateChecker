@@ -13,6 +13,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
     return Response.json({ lycees: await getLycees(code) });
   } catch (e) {
     console.error("[schools]", e);
-    return Response.json({ lycees: [] });
+    return Response.json({ error: "Lycées indisponibles." }, { status: 503 });
   }
 }

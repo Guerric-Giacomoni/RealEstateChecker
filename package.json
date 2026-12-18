@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsc -p tests/tsconfig.json && node --test .next/tests/tests/*.test.js"
   },
   "dependencies": {
     "@geoman-io/leaflet-geoman-free": "^2.20.4",

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { Icon } from "../Brand";
 import { useApp } from "@/lib/store";
 import { eur, eurM2, int, num, pct } from "@/lib/format";
 import { Badge, Bar, Card, CardTitle, Insight, Mock, MockBadge, Row, Table, Td, pctWidth } from "../ui";
@@ -16,7 +17,7 @@ const SchoolsMap = dynamic(() => import("../SchoolsMap"), { ssr: false, loading:
 const HospitalsMap = dynamic(() => import("../HospitalsMap"), { ssr: false, loading: mapLoader });
 
 export function TabMarche() {
-  const { a, d, market, comps, property, priceHistory, marketStats, marketLoading, crime, crimeLoading, schools, schoolsLoading, hospitals, hospitalsLoading, risks, risksLoading } =
+  const { a, d, market, localVacancy, comps, property, priceHistory, marketStats, marketLoading, crime, crimeLoading, schools, schoolsLoading, hospitals, hospitalsLoading, risks, risksLoading } =
     useApp();
 
   const subjectPoint =
@@ -24,7 +25,7 @@ export function TabMarche() {
       ? { lat: property.latitude, lon: property.longitude, label: property.address || undefined }
       : null;
 
-  // Real INSEE figures when loaded, else the mock market.
+  // Only demo sessions have an example market.
   const pop = marketStats?.population;
   const inc = marketStats?.income;
   const un = marketStats?.unemployment;
@@ -47,7 +48,7 @@ export function TabMarche() {
   const realPrice = priceHistory && priceHistory.series.length >= 2 ? priceHistory.series : null;
   const priceChart = realPrice
     ? realPrice.map((p) => ({ label: String(p.year), value: p.priceM2 }))
-    : market.pricePerM2History.map((p) => ({ label: p.label, value: p.value }));
+    : market?.pricePerM2History ?? [];
   const pv = priceChart.map((p) => p.value);
   const last = pv[pv.length - 1];
   const y1 = pv[pv.length - 2] ?? last;
@@ -58,12 +59,12 @@ export function TabMarche() {
   // Transaction volume — real (latest year's recorded sales) when available.
   const txVolume = priceHistory?.latestVolume ?? null;
 
-  const rentHist = market.rentPerM2History;
-  const rentLast = rentHist[rentHist.length - 1].value;
-  const rentY1 = rentHist[rentHist.length - 2].value;
-  const rentY5 = rentHist[rentHist.length - 6].value;
-
-  const vacancy = market.vacancyHistory[market.vacancyHistory.length - 1].value;
+  const population = pop?.latest ?? market?.population;
+  const growth = pop?.change5y ?? market?.populationGrowth5y;
+  const income = inc?.median ?? market?.medianIncome;
+  const history = pop?.history ?? market?.populationHistory ?? [];
+  const volume = txVolume ?? market?.transactionVolume;
+  const vacancy = localVacancy;
 
   return (
     <div className="space-y-4">
@@ -82,22 +83,22 @@ export function TabMarche() {
           </div>
           <div className="ml-auto grid grid-cols-2 gap-3 sm:grid-cols-3">
             {[
-              { l: "Prix médian /m²", v: eurM2(comps.salePerM2.median), mock: false },
+              { l: "Prix médian /m²", v: comps.priceVsComps == null ? "—" : eurM2(comps.salePerM2.median), mock: false },
               {
                 l: "Logements vacants",
-                v: pct(hv?.vacancyRate ?? vacancy),
+                v: vacancy == null ? "—" : pct(vacancy),
                 mock: hv?.vacancyRate == null,
               },
               {
                 l: "Transactions /an",
-                v: int(txVolume ?? market.transactionVolume),
+                v: volume == null ? "—" : int(volume),
                 mock: txVolume == null,
               },
             ].map((s) => (
               <div key={s.l} className="rounded-lg bg-slate-50 px-3.5 py-2.5">
                 <div className="text-[10.5px] uppercase tracking-wide text-muted">{s.l}</div>
                 <div className="tnum mt-0.5 text-[16px] font-semibold text-ink">
-                  {s.mock ? <Mock>{s.v}</Mock> : s.v}
+                  {market && s.mock ? <Mock>{s.v}</Mock> : s.v}
                 </div>
               </div>
             ))}
@@ -114,119 +115,83 @@ export function TabMarche() {
                 ? `Prix moyen au m² — ${property.city} (DVF 2015–2024)`
                 : `Prix moyen au m² — ${property.city}`
             }
-            right={realPrice ? undefined : <MockBadge />}
+            right={!realPrice && market ? <MockBadge /> : undefined}
           >
             Évolution des prix de vente
           </CardTitle>
-          <LineChart
-            data={priceChart}
-            series={[{ key: "value", label: "Prix moyen €/m²", color: "#108971", area: true }]}
-            yFormat={(v) => `${int(v)} €`}
-            legend={false}
-            height={220}
-          />
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { l: "1 an", v: ((last - y1) / y1) * 100 },
-              { l: "3 ans", v: ((last - y3) / y3) * 100 },
-              { l: "5 ans", v: ((last - y5) / y5) * 100 },
-              { l: "10 ans", v: ((last - y10) / y10) * 100 },
-            ].map((s) => (
-              <div key={s.l} className="rounded-lg bg-slate-50 px-3 py-2.5 text-center">
-                <div className="text-[10.5px] uppercase tracking-wide text-muted">{s.l}</div>
-                <div
-                  className={`tnum mt-0.5 text-[17px] font-semibold ${s.v >= 0 ? "text-pos" : "text-bad"}`}
-                >
-                  {s.v > 0 ? "+" : ""}
-                  {pct(s.v)}
-                </div>
+          {priceChart.length < 2 ? (
+            <p className="text-sm text-muted">Historique des prix indisponible.</p>
+          ) : (
+            <>
+              <LineChart
+                data={priceChart}
+                series={[{ key: "value", label: "Prix moyen €/m²", color: "#108971", area: true }]}
+                yFormat={(v) => `${int(v)} €`}
+                legend={false}
+                height={220}
+              />
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  { l: "1 an", v: ((last - y1) / y1) * 100 },
+                  { l: "3 ans", v: ((last - y3) / y3) * 100 },
+                  { l: "5 ans", v: ((last - y5) / y5) * 100 },
+                  { l: "10 ans", v: ((last - y10) / y10) * 100 },
+                ].map((s) => (
+                  <div key={s.l} className="rounded-lg bg-slate-50 px-3 py-2.5 text-center">
+                    <div className="text-[10.5px] uppercase tracking-wide text-muted">{s.l}</div>
+                    <div
+                      className={`tnum mt-0.5 text-[17px] font-semibold ${s.v >= 0 ? "text-pos" : "text-bad"}`}
+                    >
+                      {s.v > 0 ? "+" : ""}
+                      {pct(s.v)}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </>
+          )}
         </Card>
 
         <Card>
           <CardTitle hint="Positionnement de ce bien">Statistiques de prix</CardTitle>
-          <Row label="Prix médian du secteur" value={eurM2(comps.salePerM2.median)} />
-          <Row label="Prix moyen du secteur" value={eurM2(comps.salePerM2.avg)} />
-          <Row label="Prix le plus bas" value={eurM2(comps.salePerM2.min)} />
-          <Row label="Prix le plus haut" value={eurM2(comps.salePerM2.max)} />
-          <Row label="Ce bien" value={eurM2(d.pricePerM2)} strong divider />
-          <Row
-            label="Écart au marché"
-            value={`${comps.priceVsComps > 0 ? "+" : ""}${pct(comps.priceVsComps)}`}
-            tone={comps.priceVsComps > 0 ? "neg" : "pos"}
-            strong
-          />
-          <Row
-            label="Volume de transactions"
-            hint={txVolume != null ? "ventes en 2024" : "12 derniers mois"}
-            value={
-              txVolume != null ? int(txVolume) : <Mock>{int(market.transactionVolume)}</Mock>
-            }
-          />
-          <div className="mt-3">
-            <Insight tone={comps.priceVsComps > 5 ? "warn" : "good"}>
-              À la médiane du secteur, ce bien de {a.surface} m² vaudrait{" "}
-              <strong>{eur(comps.salePerM2.median * a.surface)}</strong>, soit{" "}
-              <strong>{eur(Math.abs(a.purchasePrice - comps.salePerM2.median * a.surface))}</strong>{" "}
-              {a.purchasePrice > comps.salePerM2.median * a.surface ? "de plus" : "de moins"} que
-              le prix affiché.
-            </Insight>
-          </div>
+          {comps.priceVsComps == null ? (
+            <p className="text-sm text-muted">Comparaison indisponible sans ventes de référence.</p>
+          ) : (
+            <>
+              <Row label="Prix médian du secteur" value={eurM2(comps.salePerM2.median)} />
+              <Row label="Prix moyen du secteur" value={eurM2(comps.salePerM2.avg)} />
+              <Row label="Prix le plus bas" value={eurM2(comps.salePerM2.min)} />
+              <Row label="Prix le plus haut" value={eurM2(comps.salePerM2.max)} />
+              <Row label="Ce bien" value={eurM2(d.pricePerM2)} strong divider />
+              <Row
+                label="Écart au marché"
+                value={`${comps.priceVsComps > 0 ? "+" : ""}${pct(comps.priceVsComps)}`}
+                tone={comps.priceVsComps > 0 ? "neg" : "pos"}
+                strong
+              />
+              <Row
+                label="Volume de transactions"
+                hint={txVolume != null ? "ventes en 2024" : "12 derniers mois"}
+                value={
+                  txVolume != null ? int(txVolume) : market ? <Mock>{int(market.transactionVolume)}</Mock> : "—"
+                }
+              />
+              <div className="mt-3">
+                <Insight tone={comps.priceVsComps > 5 ? "warn" : "good"}>
+                  À la médiane du secteur, ce bien de {a.surface} m² vaudrait{" "}
+                  <strong>{eur(comps.salePerM2.median * a.surface)}</strong>, soit{" "}
+                  <strong>{eur(Math.abs(a.purchasePrice - comps.salePerM2.median * a.surface))}</strong>{" "}
+                  {a.purchasePrice > comps.salePerM2.median * a.surface ? "de moins" : "de plus"} que
+                  le prix affiché.
+                </Insight>
+              </div>
+            </>
+          )}
         </Card>
       </div>
 
       {/* ---------------- Ventes comparables (DVF, réel) ---------------- */}
       <SaleComps />
-
-      {/* ---------------- Marché locatif ----------------
-          Masqué pour l'instant : en attente d'un vrai indicateur de loyer au m².
-          Remettre `true` pour réafficher (chart + Indicateurs locatifs). */}
-      {false && (
-      <div className="grid gap-4 xl:grid-cols-[1.35fr_1fr]">
-        <Card>
-          <CardTitle hint="Loyer moyen au m² et taux de vacance du parc" right={<MockBadge />}>
-            Marché locatif
-          </CardTitle>
-          <LineChart
-            data={rentHist.map((p, i) => ({
-              label: p.label,
-              rent: p.value,
-              vacancy: market.vacancyHistory[i]?.value ?? 0,
-            }))}
-            series={[
-              { key: "rent", label: "Loyer €/m²", color: "#108971", area: true },
-              { key: "vacancy", label: "Vacance %", color: "#b45309", dashed: true },
-            ]}
-            yFormat={(v) => num(v, 1)}
-            height={220}
-          />
-        </Card>
-
-        <Card>
-          <CardTitle hint="Ce que disent les annonces">Indicateurs locatifs</CardTitle>
-          <Row label="Loyer moyen /m²" value={`${num(comps.rentPerM2.avg)} €`} />
-          <Row label="Loyer médian /m²" value={`${num(comps.rentPerM2.median)} €`} />
-          <Row label="Évolution 1 an" value={<Mock>{pct(((rentLast - rentY1) / rentY1) * 100)}</Mock>} />
-          <Row label="Évolution 5 ans" value={<Mock>{pct(((rentLast - rentY5) / rentY5) * 100)}</Mock>} />
-          <Row label="Taux de vacance" value={<Mock>{pct(vacancy)}</Mock>} />
-          <Row label="Annonces comparables" value={<Mock>{String(market.rentComps.length)}</Mock>} />
-          <div className="mt-3 space-y-1.5 border-t border-line pt-3">
-            <div className="mb-1 flex items-center gap-2">
-              <span className="text-[11px] uppercase tracking-wide text-muted">Tension locative</span>
-              <MockBadge />
-            </div>
-            {market.rentalDemand.map((r) => (
-              <div key={r.label} className="flex items-center justify-between">
-                <span className="text-[12.5px] text-muted">{r.label}</span>
-                <Badge tone={r.tone}>{r.value}</Badge>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
-      )}
 
       {/* ---------------- Population & économie ---------------- */}
       <div className="grid gap-4 xl:grid-cols-[1.35fr_1fr]">
@@ -234,16 +199,13 @@ export function TabMarche() {
           <CardTitle hint={pop ? `Recensement INSEE — ${pop.year}` : "Recensement INSEE"}>
             Population {marketLoading && !pop ? "…" : ""}
           </CardTitle>
-          <LineChart
-            data={(pop?.history ?? market.populationHistory).map((p) => ({
-              label: p.label,
-              value: p.value,
-            }))}
+          {history.length > 0 ? <LineChart
+            data={history.map((p) => ({ label: p.label, value: p.value }))}
             series={[{ key: "value", label: "Habitants", color: "#15b796", area: true }]}
             yFormat={(v) => int(v)}
             legend={false}
             height={200}
-          />
+          /> : <p className="text-sm text-muted">{marketLoading ? "Chargement…" : "Historique indisponible."}</p>}
           {marketStats && marketStats.ageBands.length > 0 && (
             <div className="mt-4 border-t border-line pt-3">
               <div className="mb-2 text-[11px] uppercase tracking-wide text-muted">
@@ -266,11 +228,11 @@ export function TabMarche() {
 
         <Card>
           <CardTitle hint="INSEE Melodi (commune)">Économie locale</CardTitle>
-          <Row label="Population" hint={pop ? String(pop.year) : undefined} value={int(pop?.latest ?? market.population)} />
+          <Row label="Population" hint={pop ? String(pop.year) : undefined} value={population == null ? "—" : int(population)} />
           <Row
             label="Croissance 5 ans"
-            value={pct(pop?.change5y ?? market.populationGrowth5y)}
-            tone={growthTone(pop?.change5y ?? market.populationGrowth5y)}
+            value={growth == null ? "—" : pct(growth)}
+            tone={growthTone(growth)}
           />
           {pop?.change10y != null && (
             <Row label="Croissance 10 ans" value={pct(pop.change10y)} tone={growthTone(pop.change10y)} />
@@ -278,7 +240,7 @@ export function TabMarche() {
           <Row
             label="Revenu médian"
             hint={inc?.year ? `niveau de vie ${inc.year}` : undefined}
-            value={eur(inc?.median ?? market.medianIncome)}
+            value={income == null ? "—" : eur(income)}
             divider
           />
           {inc?.france != null ? (
@@ -288,19 +250,19 @@ export function TabMarche() {
               tone={growthTone(inc.vsFrancePct)}
             />
           ) : (
-            <Row label="Revenu médian — département" value={<Mock>{eur(market.medianIncomeDept)}</Mock>} />
+            market && <Row label="Revenu médian — département" value={<Mock>{eur(market.medianIncomeDept)}</Mock>} />
           )}
           <div className="mt-3 space-y-2.5 border-t border-line pt-3">
             {[
-              { l: "Chômage (recensement)", v: un?.rate ?? market.unemployment, tone: "bad" as const },
+              { l: "Chômage (recensement)", v: un?.rate ?? market?.unemployment, tone: "bad" as const },
               { l: "Logements vacants", v: hv?.vacancyRate ?? vacancy, tone: "warn" as const },
             ].map((s) => (
               <div key={s.l}>
                 <div className="flex items-baseline justify-between">
                   <span className="text-[12.5px] text-muted">{s.l}</span>
-                  <span className="tnum text-[12.5px] font-semibold text-ink">{pct(s.v)}</span>
+                  <span className="tnum text-[12.5px] font-semibold text-ink">{s.v == null ? "—" : pct(s.v)}</span>
                 </div>
-                <Bar value={s.v} max={15} tone={s.tone} />
+                {s.v != null && <Bar value={s.v} max={15} tone={s.tone} />}
               </div>
             ))}
           </div>
@@ -507,13 +469,18 @@ export function TabMarche() {
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-navy-200 border-t-navy-600" />
             Chargement des résultats du bac…
           </div>
+        ) : !schools ? (
+          <p className="text-sm text-muted">Données des lycées indisponibles pour cette commune.</p>
         ) : schools.length === 0 ? (
           <p className="text-[13px] text-muted">
             Aucun lycée général ou technologique enregistré dans cette commune.
           </p>
         ) : (
           <>
-            {schools.some((s) => s.lat != null) && (
+            {schools.some((s) => s.lat == null || s.lon == null) && (
+              <p className="mb-2 text-sm text-muted">Certains lycées sont listés sans repère sur la carte car leurs coordonnées sont indisponibles.</p>
+            )}
+            {schools.some((s) => s.lat != null && s.lon != null) && (
               <div className="mb-4">
                 <SchoolsMap
                   schools={schools}
@@ -559,7 +526,7 @@ export function TabMarche() {
                           )}
                         </div>
                         {s.address && (
-                          <div className="mt-2 text-[12px] text-muted">📍 {s.address}</div>
+                          <div className="mt-2 flex items-center gap-1 text-[12px] text-muted"><Icon name="pin" size={14} /> {s.address}</div>
                         )}
                         <div className="mt-1 text-[11.5px] text-faint">
                           {s.candidates ?? "—"} candidats · valeur ajoutée{" "}
@@ -620,6 +587,8 @@ export function TabMarche() {
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-navy-200 border-t-navy-600" />
             Recherche des établissements de santé…
           </div>
+        ) : !hospitals ? (
+          <p className="text-sm text-muted">Données hospitalières indisponibles pour cette localisation.</p>
         ) : hospitals.length === 0 ? (
           <p className="text-[13px] text-muted">
             Aucun hôpital ou clinique recensé dans un rayon de 15 km.
@@ -639,8 +608,8 @@ export function TabMarche() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              {hospitals.slice(0, 12).map((h) => (
+            <div className="max-h-[480px] space-y-2 overflow-y-auto">
+              {hospitals.map((h) => (
                 <div
                   key={h.finess}
                   className="flex items-center justify-between gap-4 rounded-xl border border-line px-4 py-2.5"
@@ -670,31 +639,6 @@ export function TabMarche() {
         )}
       </Card>
 
-      {/* ---------------- Commodités ----------------
-          Masqué — données d'exemple. Remettre `true` pour réafficher. */}
-      {false && (
-        <Card>
-          <CardTitle hint="Nombre d'établissements autour du bien" right={<MockBadge />}>
-            Commodités à proximité
-          </CardTitle>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-            {market.amenities.map((am) => (
-              <div key={am.label} className="rounded-xl border border-line px-3 py-3 text-center">
-                <div className="text-[20px] leading-none">{am.icon}</div>
-                <div className="tnum mt-2 text-[22px] font-semibold text-navy-700">
-                  {am.within500}
-                </div>
-                <div className="text-[11.5px] text-muted">{am.label}</div>
-                <div className="mt-1 text-[10.5px] text-faint">{am.within1000} à 1 km</div>
-              </div>
-            ))}
-          </div>
-          <p className="mt-4 border-t border-line pt-3 text-[11.5px] text-faint">
-            Comptages dans un rayon de 500 m à pied. Un secteur dense en commerces et en écoles
-            soutient la demande locative et limite la vacance.
-          </p>
-        </Card>
-      )}
     </div>
   );
 }

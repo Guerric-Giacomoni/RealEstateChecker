@@ -29,7 +29,8 @@ export function SaleComps() {
     d,
     comps,
     saleComps,
-    visibleSaleComps,
+    saleCompsError,
+    market,
     saleCompsLoading,
     set,
     property,
@@ -40,12 +41,12 @@ export function SaleComps() {
     setExactAddress,
   } = useApp();
 
-  const perM2 = visibleSaleComps.map((c) => c.pricePerM2);
+  const perM2 = saleComps.map((c) => c.pricePerM2);
   const suggested = Math.round(comps.salePerM2.median * a.surface);
 
   const [addr, setAddr] = useState(property.address || "");
   const [geoStatus, setGeoStatus] = useState<"idle" | "loading" | "error">("idle");
-  const [mode, setMode] = useState<"radius" | "polygon">("radius");
+  const [mode, setMode] = useState<"radius" | "polygon">(drawnArea ? "polygon" : "radius");
   // Map ↔ table linking: clicked pin highlights its row; hovered row opens its pin's popup.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -60,7 +61,7 @@ export function SaleComps() {
   const selectMode = (m: "radius" | "polygon") => {
     setMode(m);
     if (m === "radius") setDrawnArea(null);
-    else setRadiusKm(null); // draw over the whole-sector set
+    else setRadiusKm(null);
   };
 
   const locate = async () => {
@@ -71,7 +72,7 @@ export function SaleComps() {
     if (r && mode === "radius" && radiusKm == null) setRadiusKm(1);
   };
 
-  const hasMap = located || saleComps.some((c) => c.lat != null);
+  const hasMap = mode === "polygon" || located || saleComps.some((c) => c.lat != null);
   const scope = drawnArea
     ? "zone dessinée"
     : radiusKm != null
@@ -82,9 +83,9 @@ export function SaleComps() {
     <Card>
       <CardTitle
         hint={
-          visibleSaleComps.length
-            ? `${visibleSaleComps.length} ventes réelles (DVF 2025) — ${scope}`
-            : "Ventes réelles enregistrées (DVF 2025)"
+          saleComps.length
+            ? `${saleComps.length} ventes réelles (DVF 2025) — ${scope}`
+            : market ? "Données de démonstration" : `DVF 2025 — ${scope}`
         }
         right={
           suggested > 0 ? (
@@ -100,44 +101,48 @@ export function SaleComps() {
         Ventes comparables
       </CardTitle>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { l: "Prix médian /m²", v: eurM2(comps.salePerM2.median) },
-          { l: "Prix moyen /m²", v: eurM2(comps.salePerM2.avg) },
-          { l: "Ce bien /m²", v: eurM2(d.pricePerM2) },
-          { l: "Fourchette", v: `${int(comps.salePerM2.min)} – ${int(comps.salePerM2.max)} €` },
-        ].map((s) => (
-          <div key={s.l} className="rounded-lg bg-slate-50 px-3 py-2.5">
-            <div className="text-[10.5px] uppercase tracking-wide text-muted">{s.l}</div>
-            <div className="tnum mt-0.5 text-[15px] font-semibold text-ink">{s.v}</div>
+      {comps.priceVsComps != null && (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { l: "Prix médian /m²", v: eurM2(comps.salePerM2.median) },
+              { l: "Prix moyen /m²", v: eurM2(comps.salePerM2.avg) },
+              { l: "Ce bien /m²", v: eurM2(d.pricePerM2) },
+              { l: "Fourchette", v: `${int(comps.salePerM2.min)} – ${int(comps.salePerM2.max)} €` },
+            ].map((s) => (
+              <div key={s.l} className="rounded-lg bg-slate-50 px-3 py-2.5">
+                <div className="text-[10.5px] uppercase tracking-wide text-muted">{s.l}</div>
+                <div className="tnum mt-0.5 text-[15px] font-semibold text-ink">{s.v}</div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
 
-      <ScatterStrip
-        values={perM2}
-        subject={d.pricePerM2}
-        median={comps.salePerM2.median}
-        format={(v) => `${int(v)} €`}
-      />
+          <ScatterStrip
+            values={perM2}
+            subject={d.pricePerM2}
+            median={comps.salePerM2.median}
+            format={(v) => `${int(v)} €`}
+          />
 
-      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-slate-50/60 px-4 py-3">
-        <span className="text-[13px] font-medium text-slate-600">Ajuster le prix retenu</span>
-        <input
-          type="range"
-          className="min-w-[200px] flex-1"
-          min={Math.round(suggested * 0.6)}
-          max={Math.round(suggested * 1.4)}
-          step={1000}
-          value={a.purchasePrice}
-          onChange={(e) => set("purchasePrice", parseFloat(e.target.value))}
-        />
-        <span className="tnum text-[16px] font-semibold text-navy-700">{eur(a.purchasePrice)}</span>
-        <Badge tone={Math.abs(comps.priceVsComps) < 5 ? "good" : comps.priceVsComps > 0 ? "warn" : "info"}>
-          {comps.priceVsComps > 0 ? "+" : ""}
-          {pct(comps.priceVsComps)} vs marché
-        </Badge>
-      </div>
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-slate-50/60 px-4 py-3">
+            <span className="text-[13px] font-medium text-slate-600">Ajuster le prix retenu</span>
+            <input
+              type="range"
+              className="min-w-[200px] flex-1"
+              min={Math.round(suggested * 0.6)}
+              max={Math.round(suggested * 1.4)}
+              step={1000}
+              value={a.purchasePrice}
+              onChange={(e) => set("purchasePrice", parseFloat(e.target.value))}
+            />
+            <span className="tnum text-[16px] font-semibold text-navy-700">{eur(a.purchasePrice)}</span>
+            <Badge tone={Math.abs(comps.priceVsComps) < 5 ? "good" : comps.priceVsComps > 0 ? "warn" : "info"}>
+              {comps.priceVsComps > 0 ? "+" : ""}
+              {pct(comps.priceVsComps)} vs marché
+            </Badge>
+          </div>
+        </>
+      )}
 
       {/* Address + zone controls */}
       <div className="mb-4 rounded-xl border border-line bg-white px-4 py-3">
@@ -237,7 +242,7 @@ export function SaleComps() {
       {hasMap && (
         <div className="mb-4">
           <DvfMap
-            comps={drawnArea && drawnArea.length >= 3 ? visibleSaleComps : saleComps}
+            comps={saleComps}
             subject={
               located
                 ? { lat: property.latitude!, lon: property.longitude!, label: property.address }
@@ -262,11 +267,13 @@ export function SaleComps() {
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-navy-200 border-t-navy-600" />
           Recherche des ventes récentes…
         </div>
-      ) : saleComps.length === 0 ? (
+      ) : saleCompsError ? (
+        <p role="alert" className="text-[13px] text-bad">Impossible de charger toutes les ventes DVF pour ce périmètre.</p>
+      ) : saleComps.length === 0 && !drawnArea ? (
         <p className="text-[13px] text-muted">
           Aucune vente enregistrée (DVF 2025) {radiusKm != null ? "dans ce rayon" : "dans ce code postal"}.
         </p>
-      ) : visibleSaleComps.length === 0 ? (
+      ) : saleComps.length === 0 ? (
         <p className="text-[13px] text-muted">
           Aucune vente dans la zone dessinée — agrandissez-la ou effacez-la.
         </p>
@@ -284,7 +291,7 @@ export function SaleComps() {
                 : ["left", "left", "right", "right", "right", "right"]
             }
           >
-            {visibleSaleComps.map((c) => (
+            {saleComps.map((c) => (
               <tr
                 key={c.id}
                 ref={c.id === selectedId ? selectedRowRef : undefined}

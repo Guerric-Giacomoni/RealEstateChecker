@@ -147,7 +147,7 @@ export function BrSensitivity() {
         <span className="tnum font-semibold text-ink">{fmtBreakEven(base)}</span>
       </div>
 
-      <div>
+      <div className="sensitivity">
         {rows.map((r) => {
           const shown = clamp(r.delta);
           const width = w2((Math.abs(shown) / maxDelta) * 50);

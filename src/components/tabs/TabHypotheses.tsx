@@ -1,11 +1,13 @@
 "use client";
 
+import { Icon } from "../Brand";
 import { useApp } from "@/lib/store";
 import { eur, eurM2, eurMonth, pct } from "@/lib/format";
 import { Badge, Card, CardTitle, Insight, NumberField, Row, Toggle } from "../ui";
 
 export function TabHypotheses() {
   const { a, d, set, reset, dirty, profile, setProfile, comps, restartOnboarding } = useApp();
+  const suggestedRent = comps.suggestedRent;
   const isResidence = profile === "residence";
 
   return (
@@ -15,7 +17,7 @@ export function TabHypotheses() {
         <CardTitle
           hint="Détermine les analyses affichées"
           right={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {dirty && (
                 <button
                   onClick={reset}
@@ -40,13 +42,13 @@ export function TabHypotheses() {
           {[
             {
               id: "residence" as const,
-              icon: "🔑",
+              icon: "home" as const,
               title: "J'achète pour y habiter",
               lead: "Comparaison acheter vs continuer à louer",
             },
             {
               id: "locatif" as const,
-              icon: "📈",
+              icon: "chart" as const,
               title: "J'investis pour louer",
               lead: "Cash-flow, rendement et verdict d'investissement",
             },
@@ -60,7 +62,7 @@ export function TabHypotheses() {
                   : "border-line hover:border-navy-300"
               }`}
             >
-              <span className="text-[20px]">{o.icon}</span>
+              <span className="summary-icon"><Icon name={o.icon} size={20} /></span>
               <div className="min-w-0">
                 <div className="text-[13.5px] font-semibold text-ink">{o.title}</div>
                 <div className="text-[12px] text-muted">{o.lead}</div>
@@ -88,11 +90,11 @@ export function TabHypotheses() {
           <div className="mt-4 border-t border-line pt-3">
             <Row label="Coût total du projet" value={eur(d.totalProject)} strong />
             <Row label="Coût de revient au m²" value={eurM2(d.allInPerM2)} />
-            <Row
+            {comps.priceVsComps != null && <Row
               label="Écart aux comparables"
               value={`${comps.priceVsComps > 0 ? "+" : ""}${pct(comps.priceVsComps)}`}
               tone={comps.priceVsComps > 3 ? "neg" : comps.priceVsComps < -3 ? "pos" : undefined}
-            />
+            />}
           </div>
         </Card>
 
@@ -260,19 +262,19 @@ export function TabHypotheses() {
               ? "Utilisé pour le scénario « acheter et conserver », et si vous louez plus tard"
               : "Loyer, vacance et charges annuelles"
           }
-          right={
+          right={suggestedRent != null &&
             <button
-              onClick={() => set("monthlyRent", comps.suggestedRent)}
+              onClick={() => set("monthlyRent", suggestedRent)}
               className="rounded-lg border border-navy-200 bg-navy-50 px-3 py-1.5 text-[12px] font-semibold text-navy-600 transition hover:bg-navy-100"
             >
-              Loyer suggéré : {eur(comps.suggestedRent)}
+              Loyer suggéré : {eur(suggestedRent)}
             </button>
           }
         >
           Exploitation locative
         </CardTitle>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <NumberField label="Loyer mensuel" value={a.monthlyRent} step={10} suffix="€" onChange={(v) => set("monthlyRent", v)} hint={`${pct(comps.rentVsComps)} vs suggéré`} />
+          <NumberField label="Loyer mensuel" value={a.monthlyRent} step={10} suffix="€" onChange={(v) => set("monthlyRent", v)} hint={comps.rentVsComps == null ? undefined : `${pct(comps.rentVsComps)} vs suggéré`} />
           <NumberField label="Vacance locative" value={a.vacancyRate} step={0.5} suffix="%" onChange={(v) => set("vacancyRate", v)} />
           <NumberField label="Taxe foncière" value={a.propertyTax} step={50} suffix="€/an" onChange={(v) => set("propertyTax", v)} />
           {a.isHouse ? (

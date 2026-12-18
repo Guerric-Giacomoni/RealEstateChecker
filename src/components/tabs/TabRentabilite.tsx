@@ -1,6 +1,7 @@
 "use client";
 
 import { useDeferredValue, useMemo, useState } from "react";
+import { Icon } from "../Brand";
 import { useApp } from "@/lib/store";
 import type { Assumptions } from "@/lib/types";
 import {
@@ -34,22 +35,20 @@ import { sparkFor } from "@/lib/mock";
 /* ================================================================== */
 
 export function TabRentabilite() {
-  const { d, market } = useApp();
-
-  const localVacancy = market.vacancyHistory[market.vacancyHistory.length - 1].value;
+  const { d, market, localVacancy } = useApp();
 
   return (
     <div className="space-y-4">
       <Verdict />
 
       {/* ---------------- KPI strip ---------------- */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 min-[1536px]:grid-cols-6">
         <Stat
           label="Cash-flow"
           value={eurMonth(d.monthlyCashFlow)}
           sub="après toutes charges"
           tone={d.monthlyCashFlow >= 0 ? "good" : "bad"}
-          spark={sparkFor(3)}
+          spark={market ? sparkFor(3) : undefined}
           info="Ce qu'il reste chaque mois une fois le loyer encaissé et TOUTES les sorties payées (crédit, charges, taxe foncière, gestion, provisions). Positif = le bien s'autofinance ; négatif = effort d'épargne mensuel."
         />
         <Stat
@@ -57,7 +56,7 @@ export function TabRentabilite() {
           value={pct(d.grossYield)}
           sub="sur coût total"
           tone="neutral"
-          spark={sparkFor(7)}
+          spark={market ? sparkFor(7) : undefined}
           info="Loyers annuels ÷ coût total du projet (prix + frais + travaux), avant charges et impôts. Utile pour comparer rapidement des biens, mais optimiste."
         />
         <Stat
@@ -65,7 +64,7 @@ export function TabRentabilite() {
           value={pct(d.netYield)}
           sub="après charges"
           tone={d.netYield >= 4.5 ? "good" : d.netYield >= 3 ? "warn" : "bad"}
-          spark={sparkFor(11)}
+          spark={market ? sparkFor(11) : undefined}
           info="Loyers annuels moins les charges d'exploitation (vacance, gestion, taxe foncière, copro, assurances, entretien), ÷ coût total. Hors crédit et fiscalité. Bien plus réaliste que le brut."
         />
         <Stat
@@ -73,7 +72,7 @@ export function TabRentabilite() {
           value={pct(d.cashOnCash)}
           sub={`sur ${eur(d.cashInvested)} investis`}
           tone={d.cashOnCash >= 3 ? "good" : d.cashOnCash >= 0 ? "warn" : "bad"}
-          spark={sparkFor(17)}
+          spark={market ? sparkFor(17) : undefined}
           info="Cash-flow annuel ÷ capital réellement immobilisé (apport + frais + travaux non financés). Mesure le rendement de votre argent propre, effet de levier du crédit inclus."
         />
         <Stat
@@ -81,15 +80,15 @@ export function TabRentabilite() {
           value={num(d.dscr)}
           sub="revenus / dette"
           tone={d.dscr >= 1.1 ? "good" : d.dscr >= 0.9 ? "warn" : "bad"}
-          spark={sparkFor(23)}
+          spark={market ? sparkFor(23) : undefined}
           info="Debt Service Coverage Ratio : résultat d'exploitation ÷ échéance de crédit. > 1 = les loyers couvrent la dette ; < 1 = ils n'y suffisent pas. Les banques visent souvent ≥ 1,2."
         />
         <Stat
           label="Point mort"
           value={d.breakEvenOccupancy > 100 ? "> 100 %" : pct(d.breakEvenOccupancy, 0)}
-          sub={`vacance locale ${pct(localVacancy)}`}
+          sub={localVacancy == null ? "occupation requise" : `logements vacants ${pct(localVacancy)}`}
           tone={d.breakEvenOccupancy <= 90 ? "good" : d.breakEvenOccupancy <= 100 ? "warn" : "bad"}
-          spark={sparkFor(29)}
+          spark={market ? sparkFor(29) : undefined}
           info="Taux d'occupation minimum pour équilibrer l'opération (cash-flow nul). Plus il est bas, plus vous avez de marge face à la vacance. « > 100 % » = le bien ne s'équilibre pas même loué en continu."
         />
       </div>
@@ -153,15 +152,15 @@ function Verdict() {
             <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
               Verdict
             </div>
-            <div className={`text-[28px] font-semibold leading-tight tracking-[-0.02em] ${style.color}`}>
+            <div className={`report-result text-[28px] font-semibold leading-tight tracking-[-0.02em] ${style.color}`}>
               {style.text}
             </div>
             <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-slate-600">
               {scoring.explanation}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Badge tone="info">🏠 Achat &amp; conservation</Badge>
-              <Badge tone="info">📅 Location longue durée</Badge>
+              <Badge tone="info"><Icon name="home" size={13} />  Achat &amp; conservation</Badge>
+              <Badge tone="info"><Icon name="calendar" size={13} />  Location longue durée</Badge>
               <Badge tone={d.monthlyCashFlow >= 0 ? "good" : "bad"}>
                 Cash-flow {eurMonthSigned(d.monthlyCashFlow)}
               </Badge>
@@ -171,7 +170,7 @@ function Verdict() {
 
         <div className="flex shrink-0 flex-col items-center border-line lg:border-l lg:pl-8">
           <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-faint">
-            Score du deal
+            Score du projet
           </div>
           <div className="relative mt-1">
             <Gauge value={scoring.score} tone={style.tone} size={158} />
@@ -329,7 +328,7 @@ function DealFactors() {
         {scoring.factors.map((f) => (
           <div key={f.label}>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <span className="text-[12.5px] text-slate-600">{f.label}</span>
+              <span className="text-[12.5px] text-slate-600">{f.label} · {pct(f.weight * 100 / scoring.totalWeight, 1)}</span>
               <Badge tone={f.tone}>
                 {f.score >= 80
                   ? "Excellent"
@@ -347,9 +346,7 @@ function DealFactors() {
         ))}
       </div>
       <p className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-faint">
-        Le score combine cash-flow (22 %), DSCR (14 %), rendement net (16 %), cash-on-cash
-        (12 %), point mort (12 %), prix vs comparables (10 %), vacance locale (8 %) et
-        fondamentaux du marché (6 %).
+        Les pondérations sont recalculées sur les seuls indicateurs disponibles.
       </p>
     </Card>
   );
@@ -681,19 +678,19 @@ function Sensitivity() {
         Analyse de sensibilité
       </CardTitle>
 
-      <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2">
-        <div className="space-y-0.5">
+      <div className="grid min-w-0 gap-x-8 gap-y-5 lg:grid-cols-2">
+        <div className="sensitivity space-y-0.5">
           {header()}
           {left.map(line)}
         </div>
-        <div className="space-y-0.5">
+        <div className="sensitivity space-y-0.5">
           {header()}
           {right.map(line)}
         </div>
       </div>
 
       {/* Cumulative total of the selected variations */}
-      <div className="mt-4 flex items-center gap-3 border-t-2 border-line pt-3">
+      <div className="sensitivity-total mt-4 flex items-center gap-3 border-t-2 border-line pt-3">
         <span className="w-[168px] shrink-0 text-[13px] font-semibold text-ink">Total combiné</span>
         <span className="flex-1 text-[11.5px] text-muted">
           {selected.size === 0
@@ -751,6 +748,7 @@ function Sensitivity() {
 
 function RentComps() {
   const { a, set, comps, rentComparables, rentComparablesLoading } = useApp();
+  const { suggestedRent, rentVsComps } = comps;
   const perM2 = rentComparables.map((c) => c.pricePerM2);
   const rentPerM2 = a.surface > 0 ? a.monthlyRent / a.surface : 0;
 
@@ -758,57 +756,61 @@ function RentComps() {
     <Card>
       <CardTitle
         hint="Annonces locatives comparables actuellement en ligne (SeLoger)"
-        right={
+        right={suggestedRent != null &&
           <button
-            onClick={() => set("monthlyRent", comps.suggestedRent)}
+            onClick={() => set("monthlyRent", suggestedRent)}
             className="rounded-lg border border-navy-200 bg-navy-50 px-3 py-1.5 text-[12px] font-semibold text-navy-600 transition hover:bg-navy-100"
           >
-            Appliquer le loyer suggéré ({eur(comps.suggestedRent)})
+            Appliquer le loyer suggéré ({eur(suggestedRent)})
           </button>
         }
       >
         Loyers comparables
       </CardTitle>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { l: "Loyer médian /m²", v: `${num(comps.rentPerM2.median)} €` },
-          { l: "Loyer moyen /m²", v: `${num(comps.rentPerM2.avg)} €` },
-          { l: "Loyer suggéré", v: eurMonth(comps.suggestedRent) },
-          { l: "Loyer retenu", v: eurMonth(a.monthlyRent) },
-        ].map((s) => (
-          <div key={s.l} className="rounded-lg bg-slate-50 px-3 py-2.5">
-            <div className="text-[10.5px] uppercase tracking-wide text-muted">{s.l}</div>
-            <div className="tnum mt-0.5 text-[15px] font-semibold text-ink">{s.v}</div>
+      {suggestedRent != null && rentVsComps != null && (
+        <>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { l: "Loyer médian /m²", v: `${num(comps.rentPerM2.median)} €` },
+              { l: "Loyer moyen /m²", v: `${num(comps.rentPerM2.avg)} €` },
+              { l: "Loyer suggéré", v: eurMonth(suggestedRent) },
+              { l: "Loyer retenu", v: eurMonth(a.monthlyRent) },
+            ].map((s) => (
+              <div key={s.l} className="rounded-lg bg-slate-50 px-3 py-2.5">
+                <div className="text-[10.5px] uppercase tracking-wide text-muted">{s.l}</div>
+                <div className="tnum mt-0.5 text-[15px] font-semibold text-ink">{s.v}</div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
 
-      <ScatterStrip
-        values={perM2}
-        subject={rentPerM2}
-        median={comps.rentPerM2.median}
-        format={(v) => `${num(v)} €/m²`}
-      />
+          <ScatterStrip
+            values={perM2}
+            subject={rentPerM2}
+            median={comps.rentPerM2.median}
+            format={(v) => `${num(v)} €/m²`}
+          />
 
-      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-slate-50/60 px-4 py-3">
-        <span className="text-[13px] font-medium text-slate-600">Ajuster le loyer retenu</span>
-        <input
-          type="range"
-          className="min-w-[200px] flex-1"
-          min={Math.round(comps.suggestedRent * 0.6)}
-          max={Math.round(comps.suggestedRent * 1.4)}
-          step={5}
-          value={a.monthlyRent}
-          onChange={(e) => set("monthlyRent", parseFloat(e.target.value))}
-        />
-        <span className="tnum text-[16px] font-semibold text-navy-700">{eurMonth(a.monthlyRent)}</span>
-        <Badge tone={Math.abs(comps.rentVsComps) < 5 ? "good" : comps.rentVsComps > 0 ? "warn" : "info"}>
-          {comps.rentVsComps > 0 ? "+" : ""}
-          {pct(comps.rentVsComps)} vs suggéré
-        </Badge>
-      </div>
-
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-slate-50/60 px-4 py-3">
+            <span className="text-[13px] font-medium text-slate-600">Ajuster le loyer retenu</span>
+            <input
+              type="range"
+              className="min-w-[200px] flex-1"
+              min={Math.round(suggestedRent * 0.6)}
+              max={Math.round(suggestedRent * 1.4)}
+              step={5}
+              value={a.monthlyRent}
+              onChange={(e) => set("monthlyRent", parseFloat(e.target.value))}
+            />
+            <span className="tnum text-[16px] font-semibold text-navy-700">{eurMonth(a.monthlyRent)}</span>
+            <Badge tone={Math.abs(rentVsComps) < 5 ? "good" : rentVsComps > 0 ? "warn" : "info"}>
+              {rentVsComps > 0 ? "+" : ""}
+              {pct(rentVsComps)} vs suggéré
+            </Badge>
+          </div>
+        </>
+      )}
       {rentComparablesLoading ? (
         <div className="flex items-center gap-2.5 py-4 text-[13px] text-muted">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-navy-200 border-t-navy-600" />
@@ -816,7 +818,7 @@ function RentComps() {
         </div>
       ) : rentComparables.length === 0 ? (
         <p className="text-[13px] text-muted">
-          Aucun loyer comparable actuellement en ligne pour ce bien.
+          Aucun loyer comparable disponible pour ce bien.
         </p>
       ) : (
         <Table
@@ -856,6 +858,7 @@ function RentComps() {
 
 function RentalMarket() {
   const { market } = useApp();
+  if (!market) return null;
   return (
     <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
       <Card>

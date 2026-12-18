@@ -12,6 +12,7 @@ const DATASET = "fr-en-indicateurs-de-resultat-des-lycees-gt_v2";
 const ANNUAIRE = "fr-en-annuaire-education"; // address + coordinates, keyed by UAI
 
 const num = (v: unknown): number | null => {
+  if (v == null || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
@@ -35,19 +36,27 @@ function cleanName(raw: unknown): string {
 export async function fetchLycees(codeInsee: string): Promise<Lycee[]> {
   const url = new URL(`${BASE}/catalog/datasets/${DATASET}/records`);
   url.searchParams.set("where", `code_commune='${codeInsee}'`);
-  url.searchParams.set("order_by", "annee desc");
+  url.searchParams.set("order_by", "annee desc, uai asc");
   url.searchParams.set("limit", "100");
 
-  const res = await fetch(url, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new Error(`education ${res.status}`);
-  const data = (await res.json()) as { results?: Record<string, unknown>[] };
+  const records: Record<string, unknown>[] = [];
+  for (;;) {
+    url.searchParams.set("offset", String(records.length));
+    const res = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`education ${res.status}`);
+    const { results, total_count } = await res.json();
+    if (!Array.isArray(results) || !Number.isSafeInteger(total_count)) throw new Error("Invalid school page");
+    records.push(...results);
+    if (records.length >= total_count) break;
+    if (!results.length) throw new Error("Incomplete school data");
+  }
 
   const seen = new Set<string>();
   const lycees: Lycee[] = [];
-  for (const r of data.results ?? []) {
+  for (const r of records) {
     const uai = String(r.uai ?? "");
     if (!uai || seen.has(uai)) continue; // keep only the latest year per school
     seen.add(uai);
@@ -66,7 +75,10 @@ export async function fetchLycees(codeInsee: string): Promise<Lycee[]> {
     });
   }
 
-  await enrichWithAnnuaire(lycees);
+  // Bound both URL size and the number of records requested per directory lookup.
+  for (let i = 0; i < lycees.length; i += 100) {
+    await enrichWithAnnuaire(lycees.slice(i, i + 100));
+  }
 
   // Best réussite first, then biggest cohorts.
   return lycees.sort(
@@ -116,6 +128,6 @@ export async function getLycees(codeInsee: string): Promise<Lycee[]> {
   const hit = cache.get(codeInsee);
   if (hit && Date.now() - hit.at < TTL) return hit.data;
   const data = await fetchLycees(codeInsee);
-  cache.set(codeInsee, { at: Date.now(), data });
+  if (data.every((s) => s.lat != null && s.lon != null)) cache.set(codeInsee, { at: Date.now(), data });
   return data;
 }

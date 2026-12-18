@@ -1,46 +1,28 @@
 import { queryDvfByPolygon } from "@/lib/dvf";
 import type { Ring } from "@/lib/geo";
 
-/**
- * POST /api/dvf/zone
- *   body: { polygon: [[lat, lon], …], roomsMin?, surfaceMin?, surfaceMax? }
- *
- * Returns past sold properties (DVF 2025) whose coordinates fall inside the
- * drawn polygon — both apartments and houses. Never throws: empty list instead.
- */
+function validRing(ring: unknown): ring is Ring {
+  return Array.isArray(ring) && ring.length >= 3 && ring.every((p) =>
+    Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) &&
+    Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180
+  );
+}
+
 export async function POST(request: Request) {
-  let body: {
-    polygon?: unknown;
-    roomsMin?: unknown;
-    surfaceMin?: unknown;
-    surfaceMax?: unknown;
-  };
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ comps: [] });
+  const body = await request.json().catch(() => null);
+  const polygons = body?.polygons ?? [[body?.polygon]];
+  const after = body?.after ?? 0;
+  if (!Array.isArray(polygons) || !polygons.length ||
+      !polygons.every((rings) => Array.isArray(rings) && rings.length && rings.every(validRing)) ||
+      !Number.isSafeInteger(after) || after < 0 ||
+      (body.type != null && !["A", "M"].includes(body.type)) ||
+      ![body.roomsMin, body.surfaceMin, body.surfaceMax].every((v) => v == null || Number.isFinite(v))) {
+    return Response.json({ error: "Zone ou filtres invalides." }, { status: 400 });
   }
-
-  const polygon = body.polygon;
-  const validRing =
-    Array.isArray(polygon) &&
-    polygon.length >= 3 &&
-    polygon.every(
-      (p) => Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n)),
-    );
-  if (!validRing) return Response.json({ comps: [] });
-
-  const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : undefined);
-
   try {
-    const comps = await queryDvfByPolygon(polygon as Ring, {
-      roomsMin: num(body.roomsMin),
-      surfaceMin: num(body.surfaceMin),
-      surfaceMax: num(body.surfaceMax),
-    });
-    return Response.json({ comps });
+    return Response.json(await queryDvfByPolygon(polygons, body, after));
   } catch (e) {
     console.error("[dvf/zone]", e);
-    return Response.json({ comps: [] });
+    return Response.json({ error: "Ventes indisponibles." }, { status: 503 });
   }
 }

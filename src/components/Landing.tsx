@@ -1,88 +1,117 @@
 "use client";
 
-import { useState } from "react";
+import { useRef } from "react";
+import Image from "next/image";
 import Link from "next/link";
+import quartier from "@/assets/quartier.png";
+import { useApp } from "@/lib/store";
+import { questions } from "@/lib/faq";
 import { UrlSearchBar } from "./UrlSearchBar";
 import { ManualEntryForm } from "./ManualEntryForm";
+import { SiteHeader, SiteFooter } from "./SiteChrome";
+import { Icon } from "./Brand";
 
-/**
- * Entry screen: paste a listing URL, type the details in by hand, or continue
- * with the demo property. Shown once, before onboarding.
- */
-export function Landing({ onReady }: { onReady: () => void }) {
-  const [manual, setManual] = useState(false);
+const features = [
+  ["home", "Le juste prix", "Comparez le prix au m² aux ventes du secteur et aux annonces similaires."],
+  ["chart", "Rentabilité locative", "Estimez vos rendements et ce qu’il vous reste chaque mois après crédit et charges."],
+  ["compare", "Acheter ou louer", "Repérez à partir de quelle année l’achat devient plus intéressant que la location."],
+  ["map", "Vie de quartier", "Explorez les risques naturels, les lycées, les hôpitaux et les tendances démographiques."],
+] as const;
+
+export function Landing() {
+  const { startDemo } = useApp();
+  const manual = useRef<HTMLDialogElement>(null);
+
+  function demo() {
+    startDemo();
+    window.scrollTo(0, 0);
+  }
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas">
-      <header className="border-b border-line bg-white">
-        <div className="mx-auto flex max-w-[1100px] items-center gap-2.5 px-6 py-3.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-navy-700 text-[15px] text-white">
-            ⌂
-          </span>
-          <div className="leading-tight">
-            <div className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
-              Immo<span className="text-navy-600">Check</span>
-            </div>
-            <div className="text-[10.5px] text-faint">Analyse d&apos;annonces immobilières</div>
+    <div className="home" id="accueil">
+      <SiteHeader />
+
+      <main>
+        <section className="home-hero" aria-labelledby="home-title">
+          <div className="home-picture">
+            <Image src={quartier} alt="" fill preload sizes="(max-width: 760px) 100vw, 63vw" />
           </div>
-        </div>
-      </header>
-
-      <main className="flex flex-1 items-center justify-center px-6 py-12">
-        <div className="w-full max-w-[640px] text-center">
-          <h1 className="text-[30px] font-semibold tracking-[-0.02em] text-ink">
-            Cette annonce est-elle une bonne affaire ?
-          </h1>
-          <p className="mx-auto mt-3 max-w-[520px] text-[15px] leading-relaxed text-muted">
-            Collez le lien d&apos;une annonce SeLoger : nous récupérons le prix,
-            la surface, le DPE et les détails du bien, puis lançons l&apos;analyse complète.
-          </p>
-
-          <div className="mt-8 text-left">
-            <UrlSearchBar variant="hero" autoFocus onSuccess={onReady} />
-          </div>
-
-          {manual ? (
-            <div className="mt-5">
-              <ManualEntryForm onSuccess={onReady} />
-              <button
-                onClick={() => setManual(false)}
-                className="mt-3 text-[13px] font-medium text-muted underline-offset-2 transition hover:underline"
-              >
-                Annuler la saisie manuelle
-              </button>
+          <div className="home-wrap">
+            <div className="home-intro">
+              <h1 id="home-title">Ce bien vaut-il<br/><em>son prix&nbsp;?</em></h1>
+              <p>Analysez une annonce immobilière en France. Comparez les prix du quartier, calculez la rentabilité et simulez votre achat.</p>
+              <UrlSearchBar variant="hero" />
+              <div className="home-shortcuts">
+                <button onClick={() => manual.current?.showModal()}><Icon name="pencil" size={16}/>Saisie manuelle</button>
+                <span aria-hidden="true" />
+                <button onClick={demo}><Icon name="play" size={18}/>Essayer la démo</button>
+              </div>
             </div>
-          ) : (
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-              <button
-                onClick={() => setManual(true)}
-                className="text-[13px] font-medium text-navy-600 underline-offset-2 transition hover:underline"
-              >
-                L&apos;import n&apos;a pas fonctionné ? Saisir les infos manuellement
-              </button>
-              <span className="hidden text-faint sm:inline">·</span>
-              <button
-                onClick={onReady}
-                className="text-[13px] font-medium text-navy-600 underline-offset-2 transition hover:underline"
-              >
-                Ou continuer avec l&apos;exemple de démonstration →
-              </button>
-            </div>
-          )}
-
-          <div className="mt-10 border-t border-line pt-6">
-            <p className="text-[13px] text-muted">
-              Pas d&apos;annonce précise en tête ?
-            </p>
-            <Link
-              href="/explorer"
-              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-navy-200 bg-white px-4 py-2 text-[13px] font-semibold text-navy-600 transition hover:bg-navy-50"
-            >
-              🗺️ Explorer une zone sur la carte
-            </Link>
           </div>
-        </div>
+        </section>
+
+        <section className="home-wrap home-tools" aria-labelledby="fonctionnalites">
+          <h2 id="fonctionnalites">Votre projet <em>à la loupe</em></h2>
+          <div className="home-features">
+            {features.map(([icon, title, detail]) => (
+              <article key={icon}>
+                <span><Icon name={icon} size={26} /></span>
+                <h3>{title}</h3>
+                <p>{detail}</p>
+              </article>
+            ))}
+          </div>
+          <Link className="home-map-link" href="/explorer">
+            <Icon name="pin" size={19}/>Explorer les ventes sur la carte <Icon name="arrow" size={17}/>
+          </Link>
+        </section>
+
+        <section className="home-wrap home-compare">
+          <div>
+            <h2>Vous hésitez <br/><em>entre deux biens&nbsp;?</em></h2>
+            <p>Enregistrez chaque analyse, puis comparez les biens côte à côte dans « Mes analyses ». Ajustez le budget travaux ou l’apport et exportez votre rapport en PDF.</p>
+            <button onClick={demo}>Essayer avec un exemple <Icon name="arrow" size={17}/></button>
+          </div>
+          <div className="home-sample">
+            <div><Icon name="compare" size={20}/> Comparaison <span>Exemple</span></div>
+            <table>
+              <thead><tr><th scope="col">Bien</th><th scope="col">T2 · Nantes</th><th scope="col">T3 · Angers</th></tr></thead>
+              <tbody>
+                {[
+                  ["Surface", "42 m²", "58 m²"],
+                  ["Prix", "168 000 €", "174 000 €"],
+                  ["Prix au m²", "4 000 €", "3 000 €"],
+                  ["Travaux", "8 000 €", "15 000 €"],
+                ].map(([label, left, right]) => (
+                  <tr key={label}><th scope="row">{label}</th><td>{left}</td><td>{right}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="home-wrap home-faq" aria-labelledby="faq">
+          <h2 id="faq">Questions<br/><em>fréquentes</em></h2>
+          <div>
+            {questions.map(({ question, answer }) => (
+              <details key={question}>
+                <summary>{question}<Icon name="plus" size={21}/></summary>
+                <p>{answer}</p>
+              </details>
+            ))}
+          </div>
+        </section>
       </main>
+
+      <SiteFooter />
+
+      <dialog ref={manual} aria-labelledby="manual-title" className="fixed inset-0 m-auto max-h-[92dvh] w-[94vw] max-w-xl overflow-auto rounded-2xl bg-white p-4 text-ink shadow-2xl backdrop:bg-[#062820]/45">
+        <div className="flex items-center justify-between px-2 pb-3">
+          <h2 className="text-xl font-semibold" id="manual-title">Saisie manuelle</h2>
+          <button onClick={() => manual.current?.close()} aria-label="Fermer" className="rounded-lg p-2 hover:bg-slate-100"><Icon name="close"/></button>
+        </div>
+        <ManualEntryForm onSuccess={() => manual.current?.close()} />
+      </dialog>
     </div>
   );
 }

@@ -1,80 +1,49 @@
 "use client";
 
+import { Icon } from "./Brand";
 import { useApp } from "@/lib/store";
-import { eur, eurM2, eurMonth, pct } from "@/lib/format";
+import { eur, eurM2, eurMonth, fullDate, pct } from "@/lib/format";
 import { Badge, Card, DpeBadge, Row } from "./ui";
 
 export function PropertyCard() {
   const { property, a, d, comps } = useApp();
   return (
     <Card pad={false} className="overflow-hidden">
-      <div className="relative h-[132px] bg-gradient-to-br from-navy-700 via-navy-600 to-navy-800">
-        {property.photo ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={property.photo}
-              alt={property.title}
-              className="absolute inset-0 h-full w-full object-cover"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
-            />
-            {/* Darken toward the bottom so the white text stays legible on any photo. */}
-            <div className="absolute inset-0 bg-gradient-to-t from-navy-900/85 via-navy-900/30 to-navy-900/10" />
-          </>
-        ) : (
-          <div
-            className="absolute inset-0 opacity-[0.13]"
-            style={{
-              backgroundImage:
-                "radial-gradient(circle at 20% 30%, #fff 1px, transparent 1px), radial-gradient(circle at 70% 60%, #fff 1px, transparent 1px)",
-              backgroundSize: "26px 26px",
-            }}
-          />
-        )}
-        <div className="absolute left-3 top-3 rounded-full bg-white/15 px-2.5 py-1 text-[10.5px] font-medium text-white backdrop-blur">
-          🛡 Analysé le 5 août 2026
+      {property.photo && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={property.photo} alt={property.title} className="h-40 w-full object-cover"
+          onError={(e) => { e.currentTarget.style.display = "none"; }} />
+      )}
+      <div className="p-5">
+        <h3>Votre bien</h3>
+        <div className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+          <Icon name="calendar" size={14} /> Analysé le {fullDate(property.scrapedOn)}
         </div>
-        <div className="absolute bottom-3 left-4 right-4">
-          <div className="text-[11px] font-medium text-navy-100">{property.type}</div>
-          <div className="text-[15px] font-semibold leading-tight text-white">
-            {property.address}
-          </div>
-          <div className="text-[12px] text-navy-100">
-            {property.postalCode} {property.city}
-          </div>
-        </div>
-      </div>
-
-      <div className="p-4">
-        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
-          <span>🛏 {property.bedrooms} ch.</span>
-          <span>🚪 {property.rooms} pièces</span>
-          <span>📐 {a.surface} m²</span>
-          <span className="inline-flex items-center gap-1">
-            DPE <DpeBadge value={property.dpe} />
-          </span>
+        <div className="my-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-navy-50 p-3 text-xs font-medium text-navy-700">
+          <span>{property.type} · {a.surface} m²</span>
+          {property.rooms > 0 && <span>{property.rooms} p.</span>}
+          {property.bedrooms > 0 && <span>{property.bedrooms} ch.</span>}
+          <span className="inline-flex items-center gap-1">DPE <DpeBadge value={property.dpe} /></span>
         </div>
 
         <Row label="Prix affiché" value={eur(a.purchasePrice)} strong />
         <Row label="Prix au m²" value={eurM2(d.pricePerM2)} />
-        <Row
+        {comps.priceVsComps != null && <Row
           label="vs comparables"
           value={`${comps.priceVsComps > 0 ? "+" : ""}${pct(comps.priceVsComps)}`}
           tone={comps.priceVsComps > 3 ? "neg" : comps.priceVsComps < -3 ? "pos" : undefined}
-        />
+        />}
         <Row label="Coût total du projet" value={eur(d.totalProject)} strong divider />
         <Row label="Coût de revient" value={eurM2(d.allInPerM2)} />
 
-        <a
+        {property.url && <a
           href={property.url}
           target="_blank"
           rel="noreferrer"
           className="mt-3 block truncate rounded-lg border border-line px-3 py-2 text-center text-[12px] font-medium text-navy-600 transition hover:bg-navy-50"
         >
           Voir l&apos;annonce d&apos;origine ↗
-        </a>
+        </a>}
       </div>
     </Card>
   );

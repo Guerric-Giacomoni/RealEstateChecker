@@ -26,13 +26,13 @@ export function TabBien() {
           <CardTitle right={<Badge tone="info">{property.type}</Badge>}>
             Récapitulatif du bien
           </CardTitle>
-          <div className="grid grid-cols-2 gap-x-6">
+          <div className="grid gap-x-6 sm:grid-cols-2">
             <div>
               <Row label="Prix affiché" value={eur(a.purchasePrice)} strong />
               <Row label="Surface" value={`${a.surface} m²`} />
               <Row label="Prix au m²" value={eurM2(d.pricePerM2)} />
-              <Row label="Pièces" value={String(property.rooms)} />
-              <Row label="Chambres" value={String(property.bedrooms)} />
+              <Row label="Pièces" value={property.rooms > 0 ? String(property.rooms) : "—"} />
+              <Row label="Chambres" value={property.bedrooms > 0 ? String(property.bedrooms) : "—"} />
             </div>
             <div>
               <Row label="Type" value={property.type} />
@@ -186,7 +186,7 @@ export function TabBien() {
           </div>
         ) : comparables.length === 0 ? (
           <p className="text-[13px] text-muted">
-            Aucune annonce comparable actuellement en vente pour ce bien.
+            Aucune annonce de vente comparable disponible pour ce bien.
           </p>
         ) : (
           <>

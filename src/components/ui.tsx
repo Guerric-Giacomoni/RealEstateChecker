@@ -17,7 +17,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-[14px] border border-line bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
+      className={`report-card rounded-[14px] border border-line bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
         pad ? "p-5" : ""
       } ${className}`}
     >
@@ -36,7 +36,7 @@ export function CardTitle({
   hint?: string;
 }) {
   return (
-    <div className="mb-4 flex items-start justify-between gap-3">
+    <div className="card-title mb-4 flex items-start justify-between gap-3">
       <div>
         <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{children}</h3>
         {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
@@ -176,7 +176,7 @@ export function Stat({
           ? "text-warn"
           : "text-navy-600";
   return (
-    <Card className="relative flex flex-col">
+    <Card className="report-stat relative flex flex-col">
       {info && <InfoDot text={info} />}
       <div className="text-center">
         <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
@@ -256,7 +256,7 @@ export function Row({
 }) {
   return (
     <div
-      className={`flex items-baseline justify-between gap-4 py-[7px] ${
+      className={`report-row flex items-baseline justify-between gap-4 py-[7px] ${
         divider ? "mt-1 border-t border-line pt-2.5" : ""
       }`}
     >
@@ -307,7 +307,7 @@ export function NumberField({
   compact?: boolean;
 }) {
   return (
-    <label className="flex h-full flex-col">
+    <label className="number-field flex h-full flex-col">
       {/* `mt-auto` pushes the label+input group to the bottom of a stretched
           grid cell, so inputs stay aligned when a neighbour's label wraps to
           two lines while the label still sits right above its box. */}

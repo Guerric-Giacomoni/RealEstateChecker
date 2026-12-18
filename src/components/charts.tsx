@@ -472,7 +472,7 @@ export function ScatterStrip({
         />
         <span
           className="absolute -top-7 -translate-x-1/2 whitespace-nowrap text-[10.5px] font-medium text-navy-500"
-          style={{ left: `${pos(median)}%` }}
+          style={{ left: `clamp(64px, ${pos(median)}%, 100% - 64px)` }}
         >
           Médiane {format(median)}
         </span>
@@ -483,7 +483,7 @@ export function ScatterStrip({
         />
         <span
           className="absolute top-5 -translate-x-1/2 whitespace-nowrap rounded-md bg-navy-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-white"
-          style={{ left: `${pos(subject)}%` }}
+          style={{ left: `clamp(64px, ${pos(subject)}%, 100% - 64px)` }}
         >
           Ce bien {format(subject)}
         </span>

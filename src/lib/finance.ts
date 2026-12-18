@@ -1,4 +1,4 @@
-import type { Assumptions, Verdict } from "./types";
+import type { Assumptions, Comparable, DvfComp, MarketData, Verdict } from "./types";
 
 /* ------------------------------------------------------------------ */
 /* Loan maths                                                          */
@@ -210,7 +210,7 @@ export type ScoreFactor = {
 export function scoreDeal(
   d: Derived,
   a: Assumptions,
-  ctx: { priceVsComps: number; localVacancy: number; marketHealth: number },
+  ctx: { priceVsComps: number | null; localVacancy: number | null; marketHealth: number | null },
 ) {
   const cashFlowScore = band(d.monthlyCashFlow, [
     [-300, 0],
@@ -247,13 +247,13 @@ export function scoreDeal(
     [105, 25],
     [125, 0],
   ]);
-  const vacancyScore = band(ctx.localVacancy, [
+  const vacancyScore = ctx.localVacancy == null ? null : band(ctx.localVacancy, [
     [3, 100],
     [6, 75],
     [9, 45],
     [13, 10],
   ]);
-  const priceScore = band(ctx.priceVsComps, [
+  const priceScore = ctx.priceVsComps == null ? null : band(ctx.priceVsComps, [
     [-15, 100],
     [-5, 85],
     [0, 65],
@@ -268,10 +268,10 @@ export function scoreDeal(
     { label: "Cash-on-cash", score: cocScore, weight: 12, display: "", tone: "good" },
     { label: "DSCR", score: dscrScore, weight: 14, display: "", tone: "good" },
     { label: "Point mort d'occupation", score: beScore, weight: 12, display: "", tone: "good" },
-    { label: "Vacance locative locale", score: vacancyScore, weight: 8, display: "", tone: "good" },
-    { label: "Prix vs comparables", score: priceScore, weight: 10, display: "", tone: "good" },
-    { label: "Fondamentaux du marché", score: marketScore, weight: 6, display: "", tone: "good" },
   ];
+  if (vacancyScore != null) factors.push({ label: "Logements vacants (commune)", score: vacancyScore, weight: 8, display: "", tone: "good" });
+  if (priceScore != null) factors.push({ label: "Prix vs comparables", score: priceScore, weight: 10, display: "", tone: "good" });
+  if (marketScore != null) factors.push({ label: "Fondamentaux du marché", score: marketScore, weight: 6, display: "", tone: "good" });
 
   for (const f of factors) {
     f.tone = f.score >= 65 ? "good" : f.score >= 40 ? "warn" : "bad";
@@ -293,8 +293,8 @@ export function scoreDeal(
   const negatives: string[] = [];
   if (d.monthlyCashFlow >= 0) positives.push("cash-flow positif");
   else negatives.push("cash-flow négatif");
-  if (ctx.priceVsComps <= 0) positives.push("prix inférieur aux comparables");
-  else if (ctx.priceVsComps > 6) negatives.push("prix au-dessus des comparables");
+  if (ctx.priceVsComps != null && ctx.priceVsComps < 0) positives.push("prix inférieur aux comparables");
+  else if (ctx.priceVsComps != null && ctx.priceVsComps > 6) negatives.push("prix au-dessus des comparables");
   if (d.netYield >= 5) positives.push("rendement net solide");
   else if (d.netYield >= 4) positives.push("rendement net correct");
   else if (d.netYield < 3.5) negatives.push("rendement net faible");
@@ -302,7 +302,7 @@ export function scoreDeal(
   if (!isFinite(d.dscr)) positives.push("opération sans dette");
   else if (d.dscr >= 1.15) positives.push("DSCR confortable");
   else if (d.dscr < 0.9) negatives.push("les loyers ne couvrent pas l'échéance");
-  if (ctx.localVacancy <= 7) positives.push("faible vacance locale");
+  if (ctx.localVacancy != null && ctx.localVacancy <= 7) positives.push("peu de logements vacants");
 
   const explanation =
     (positives.length ? capitalize(positives.slice(0, 2).join(" et ")) : "Peu de points forts") +
@@ -310,7 +310,7 @@ export function scoreDeal(
       ? `, mais ${negatives.slice(0, 2).join(" et ")}.`
       : `. Le score de ${score}/100 repose surtout sur ${best.label.toLowerCase()}.`);
 
-  return { score, verdict, factors, explanation, best, worst };
+  return { score, verdict, factors, totalWeight, explanation, best, worst };
 }
 
 function capitalize(s: string) {
@@ -847,4 +847,23 @@ export function stats(values: number[]) {
   const median =
     sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   return { avg, median, min: sorted[0], max: sorted[sorted.length - 1] };
+}
+
+/** Only the demonstration may supply an example market. Missing evidence stays absent. */
+export function compareProperty(
+  a: Assumptions,
+  sales: DvfComp[],
+  rentals: Comparable[],
+  demo: MarketData | null,
+) {
+  const saleRows = sales.length ? sales : demo?.saleComps ?? [];
+  const salePerM2 = stats(saleRows.map((c) => c.price / c.surface));
+  const rents = rentals.map((c) => c.pricePerM2).filter((v) => Number.isFinite(v) && v > 0);
+  const rentPerM2 = stats(rents.length ? rents : demo?.rentComps.map((c) => c.rent / c.surface) ?? []);
+  const suggestedRent = Math.round((rentPerM2.median * a.surface) / 5) * 5 || null;
+  const priceVsComps = salePerM2.median > 0 && a.surface > 0 && a.purchasePrice > 0
+    ? (a.purchasePrice / a.surface / salePerM2.median - 1) * 100
+    : null;
+  const rentVsComps = suggestedRent ? (a.monthlyRent / suggestedRent - 1) * 100 : null;
+  return { salePerM2, rentPerM2, suggestedRent, priceVsComps, rentVsComps };
 }

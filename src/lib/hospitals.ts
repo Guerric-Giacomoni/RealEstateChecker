@@ -69,7 +69,6 @@ export async function queryHospitals(
   lat: number,
   lon: number,
   radiusKm: number,
-  limit = 40,
 ): Promise<Hospital[]> {
   const dLat = radiusKm / 111;
   const dLon = radiusKm / (111 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
@@ -96,6 +95,5 @@ export async function queryHospitals(
       };
     })
     .filter((h) => h.distance <= radiusKm)
-    .sort((a, b) => a.distance - b.distance)
-    .slice(0, limit);
+    .sort((a, b) => a.distance - b.distance);
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Icon, type IconName } from "./Brand";
+import { SiteHeader } from "./SiteChrome";
 import { useApp } from "@/lib/store";
 import { derive } from "@/lib/finance";
 import { eur, eurM2, eurMonth, pct } from "@/lib/format";
@@ -13,56 +15,59 @@ const STEP_LABELS = ["Votre projet", "Votre situation", "Travaux", "Financement"
 const LAST_STEP = STEP_LABELS.length - 1;
 
 export function Onboarding() {
-  const { a, property, comps, finishOnboarding } = useApp();
+  const { a, property, comps, market, localVacancy, rentComparablesLoading, finishOnboarding } = useApp();
 
   const [step, setStep] = useState(0);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [hasRenovation, setHasRenovation] = useState<boolean | null>(null);
-  const [draft, setDraft] = useState<Assumptions>({
-    ...a,
-    monthlyRent: comps.suggestedRent,
-    // Rough taxe foncière estimate: about one month's rent (editable below).
-    propertyTax: Math.round(comps.suggestedRent / 50) * 50 || a.propertyTax,
-  });
+  const [inputs, setDraft] = useState<Assumptions>(a);
+  const [rentEdited, setRentEdited] = useState(a.monthlyRent > 0 && !market);
+  // A late rental search may fill an untouched field, never an edited one.
+  const rent = rentEdited ? inputs.monthlyRent : comps.suggestedRent ?? inputs.monthlyRent;
+  const draft = useMemo(() => ({ ...inputs, monthlyRent: rent }), [inputs, rent]);
 
-  const upd = <K extends keyof Assumptions>(k: K, v: Assumptions[K]) =>
+  const upd = <K extends keyof Assumptions>(k: K, v: Assumptions[K]) => {
+    if (k === "monthlyRent") setRentEdited(true);
     setDraft((p) => ({ ...p, [k]: v }));
+  };
 
   const preview = useMemo(() => derive(draft), [draft]);
 
   const canContinue =
-    step === 0 ? profile !== null : step === 2 ? hasRenovation !== null : true;
+    step === 0 ? profile !== null :
+    step === 1 ? draft.monthlyRent > 0 && (profile !== "residence" || (draft.currentRent > 0 && draft.currentSurface > 0)) :
+    step === 2 ? hasRenovation === false || (hasRenovation === true && draft.renovationBudget > 0) : true;
+
+  const rentField = (
+    <NumberField
+      label={profile === "residence" ? "Loyer du bien équivalent" : "Loyer mensuel visé"}
+      value={draft.monthlyRent}
+      step={10}
+      suffix="€"
+      onChange={(v) => upd("monthlyRent", v)}
+      hint={comps.suggestedRent != null ? `suggéré ${eur(comps.suggestedRent)} hors charges` :
+        rentComparablesLoading ? "Recherche en cours ou saisie manuelle" : "Estimation à saisir, hors charges"}
+    />
+  );
 
   const next = () => {
     if (step < LAST_STEP) setStep(step + 1);
     else finishOnboarding(profile!, draft);
+    window.scrollTo(0, 0);
   };
 
   return (
-    <div className="min-h-screen bg-canvas">
-      {/* Header */}
-      <header className="border-b border-line bg-white">
-        <div className="mx-auto flex max-w-[1100px] items-center gap-2.5 px-6 py-3.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-navy-700 text-[15px] text-white">
-            ⌂
-          </span>
-          <div className="leading-tight">
-            <div className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
-              Immo<span className="text-navy-600">Check</span>
-            </div>
-            <div className="text-[10.5px] text-faint">Analyse d&apos;annonces immobilières</div>
-          </div>
-        </div>
-      </header>
+    <div className="home dashboard setup min-h-screen">
+      <SiteHeader />
 
       <div className="mx-auto max-w-[1100px] px-6 py-8">
         {/* Annonce analysée */}
         <div className="mb-7 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[14px] border border-line bg-white px-5 py-3.5">
           <span className="rounded-full bg-pos-soft px-2.5 py-1 text-[11px] font-semibold text-pos">
-            ✓ Annonce analysée
+            {market ? "Démonstration" : "✓ Annonce analysée"}
           </span>
           <div className="text-[14px] font-semibold text-ink">
-            {property.type} {property.rooms} pièces — {property.surface} m²
+            {property.type}{property.rooms > 0 ? ` ${property.rooms} pièces` : ""} — {property.surface} m²
           </div>
           <div className="text-[13px] text-muted">
             {property.address ? `${property.address}, ` : ""}
@@ -79,12 +84,12 @@ export function Onboarding() {
         </div>
 
         {/* Stepper */}
-        <ol className="mb-8 flex items-center gap-2">
+        <ol className="setup-steps mb-8 flex items-center gap-2">
           {STEP_LABELS.map((label, i) => {
             const done = i < step;
             const active = i === step;
             return (
-              <li key={label} className="flex flex-1 items-center gap-2.5">
+              <li key={label} aria-current={active ? "step" : undefined} className="flex flex-1 items-center gap-2.5">
                 <span
                   className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold transition ${
                     done
@@ -121,7 +126,7 @@ export function Onboarding() {
           >
             <div className="grid gap-4 md:grid-cols-2">
               <ChoiceCard
-                icon="🔑"
+                icon="home"
                 title="J'achète pour y habiter"
                 lead="Je suis non propriétaire et j'envisage ce bien comme résidence principale."
                 bullets={[
@@ -133,7 +138,7 @@ export function Onboarding() {
                 onSelect={() => setProfile("residence")}
               />
               <ChoiceCard
-                icon="📈"
+                icon="chart"
                 title="J'investis pour louer"
                 lead="Je souhaite acheter ce bien pour le mettre en location."
                 bullets={[
@@ -180,9 +185,14 @@ export function Onboarding() {
               />
             </div>
 
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              {rentField}
+              <NumberField label="Taxe foncière" value={draft.propertyTax} step={50} suffix="€/an" onChange={(v) => upd("propertyTax", v)} />
+              {!draft.isHouse && <NumberField label="Charges de copropriété" value={draft.condoCharges} step={50} suffix="€/an" onChange={(v) => upd("condoCharges", v)} />}
+            </div>
             <Prefilled
-              title="Le reste est pré-rempli"
-              note="Valeurs moyennes du marché français. Modifiables ici ou à tout moment dans l'onglet « Hypothèses du projet »."
+              title="Hypothèses de simulation"
+              note="Ces paramètres sont des hypothèses. Modifiables ici ou à tout moment dans l'onglet « Hypothèses du projet »."
             >
               <NumberField compact label="Hausse annuelle du loyer" value={draft.currentRentGrowth} step={0.1} suffix="%/an" onChange={(v) => upd("currentRentGrowth", v)} />
               <NumberField compact label="Rendement des placements" value={draft.investmentReturn} step={0.1} suffix="%/an" onChange={(v) => upd("investmentReturn", v)} />
@@ -207,32 +217,25 @@ export function Onboarding() {
         {step === 1 && profile === "locatif" && (
           <Section
             title="Vos hypothèses de location"
-            subtitle="Le loyer est déduit des annonces comparables du quartier. Ajustez-le si vous avez une meilleure idée."
+            subtitle="Saisissez le loyer attendu ou vérifiez la suggestion si des annonces comparables sont disponibles."
           >
             <div className="grid gap-4 sm:grid-cols-2">
-              <NumberField
-                label="Loyer mensuel visé"
-                value={draft.monthlyRent}
-                step={10}
-                suffix="€"
-                onChange={(v) => upd("monthlyRent", v)}
-                hint={`suggéré ${eur(comps.suggestedRent)}`}
-              />
+              {rentField}
               <NumberField
                 label="Vacance locative"
                 value={draft.vacancyRate}
                 step={0.5}
                 suffix="%"
                 onChange={(v) => upd("vacancyRate", v)}
-                hint="7,6 % dans la commune"
+                hint={localVacancy == null ? "Hypothèse à vérifier" : `Logements vacants dans la commune : ${pct(localVacancy)}`}
               />
             </div>
 
             <Prefilled
-              title="Le reste est pré-rempli"
-              note="Charges typiques d'un appartement de cette taille. Modifiables ici ou à tout moment dans l'onglet « Hypothèses du projet »."
+              title="Charges et hypothèses à vérifier"
+              note="Les montants à zéro sont exclus du calcul. Modifiables ici ou à tout moment dans l'onglet « Hypothèses du projet »."
             >
-              <NumberField compact label="Taxe foncière" value={draft.propertyTax} step={50} suffix="€/an" hint="≈ 1 mois de loyer" onChange={(v) => upd("propertyTax", v)} />
+              <NumberField compact label="Taxe foncière" value={draft.propertyTax} step={50} suffix="€/an" onChange={(v) => upd("propertyTax", v)} />
               {draft.isHouse ? (
                 <NumberField compact label="Provision travaux" value={draft.worksProvisionPct} step={0.1} suffix="%/an" hint={`≈ ${eur(preview.buildingCharge)}/an`} onChange={(v) => upd("worksProvisionPct", v)} />
               ) : (
@@ -257,19 +260,19 @@ export function Onboarding() {
           >
             <div className="mb-5 grid gap-4 md:grid-cols-2">
               <ChoiceCard
-                icon="🔨"
+                icon="pencil"
                 title="Oui, des travaux sont prévus"
                 lead="Rafraîchissement, rénovation, mise aux normes…"
                 bullets={[]}
                 selected={hasRenovation === true}
                 onSelect={() => {
                   setHasRenovation(true);
-                  if (draft.renovationBudget === 0) upd("renovationBudget", 18000);
+                  if (market && draft.renovationBudget === 0) upd("renovationBudget", a.renovationBudget);
                 }}
                 compact
               />
               <ChoiceCard
-                icon="✨"
+                icon="check"
                 title="Non, le bien est prêt à l'usage"
                 lead="Aucun budget travaux à intégrer."
                 bullets={[]}
@@ -343,7 +346,7 @@ export function Onboarding() {
           >
             <div className="mb-5 grid gap-4 md:grid-cols-2">
               <ChoiceCard
-                icon="🏦"
+                icon="bank"
                 title="Oui, avec un prêt bancaire"
                 lead="Le cas le plus courant."
                 bullets={["Apport, taux, durée et assurance emprunteur"]}
@@ -352,7 +355,7 @@ export function Onboarding() {
                 compact
               />
               <ChoiceCard
-                icon="💶"
+                icon="coins"
                 title="Non, achat comptant"
                 lead="Je finance la totalité sur mes fonds propres."
                 bullets={["Aucune mensualité de crédit"]}
@@ -426,6 +429,17 @@ export function Onboarding() {
               </div>
             )}
           </Section>
+        )}
+
+        {step === 1 && !market && (
+          <div className="mt-4 rounded-xl border border-line bg-white p-4 text-[13px] text-muted">
+            <p>Les taux proposés sont des hypothèses de simulation. Renseignez vos charges annuelles. Les montants à zéro sont exclus du calcul.</p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <NumberField label="Assurance propriétaire" value={draft.landlordInsurance} step={10} suffix="€/an" onChange={(v) => upd("landlordInsurance", v)} />
+              <NumberField label="Autres frais locatifs" value={draft.otherCosts} step={10} suffix="€/an" onChange={(v) => upd("otherCosts", v)} />
+            </div>
+            {!canContinue && <p className="mt-3 text-navy-700">Pour continuer, indiquez {profile === "residence" ? "votre loyer, votre surface et le loyer du bien équivalent" : "un loyer mensuel"}.</p>}
+          </div>
         )}
 
         {/* ---------------- Navigation ---------------- */}
@@ -510,7 +524,7 @@ function ChoiceCard({
   onSelect,
   compact = false,
 }: {
-  icon: string;
+  icon: IconName;
   title: string;
   lead: string;
   bullets: string[];
@@ -535,7 +549,7 @@ function ChoiceCard({
       >
         ✓
       </span>
-      <div className="text-[22px] leading-none">{icon}</div>
+      <span className="summary-icon"><Icon name={icon} size={22} /></span>
       <div className="mt-2.5 text-[16px] font-semibold tracking-[-0.01em] text-ink">{title}</div>
       <p className="mt-1 pr-6 text-[13px] leading-relaxed text-muted">{lead}</p>
       {!compact && bullets.length > 0 && (

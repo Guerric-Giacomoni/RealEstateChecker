@@ -1,5 +1,7 @@
 import type { Assumptions, Comparable, MarketData, Property } from "./types";
 
+import { propertyAssumptions } from "./assumptions";
+
 /* Dummy data — stands in for the scraping + DVF + INSEE + rental APIs. */
 
 export const PROPERTY: Property = {
@@ -52,49 +54,18 @@ export const RENT_COMPARABLES: Comparable[] = [
 ];
 
 export const DEFAULTS: Assumptions = {
-  // Le bien
-  purchasePrice: 92000,
-  surface: 65,
+  ...propertyAssumptions(92000, 65, PROPERTY.type),
   agencyFees: 3500,
-  notaryRatePct: 7.5,
   renovationBudget: 18000,
-
-  // Financement
-  usesLoan: true,
   downPayment: 35000,
-  interestRate: 3.55,
-  loanYears: 25,
-  insuranceRate: 0.25,
-  financeRenovation: true,
-
-  // Exploitation
   monthlyRent: 745,
-  vacancyRate: 8,
-  managementFeePct: 0, // 0 % = gestion directe (par défaut)
   propertyTax: 850,
   condoCharges: 700,
-  worksProvisionPct: 1, // %/yr of price for houses (provision travaux)
-  isHouse: false, // demo listing is an apartment
   landlordInsurance: 150,
-  unpaidRentInsurancePct: 2.5,
-  maintenancePct: 5,
-  capexPct: 3,
   otherCosts: 100,
-
-  // Projection
-  rentGrowth: 1.8,
-  expenseGrowth: 2.2,
-  propertyAppreciation: 1.5,
-
-  // Acheter ou louer
   currentRent: 560,
   currentRentCharges: 60,
   currentSurface: 40,
-  currentRentGrowth: 2,
-  investmentReturn: 4,
-  sellingFeesPct: 6,
-  plannedStayYears: 8,
-  ownerMaintenancePct: 0.8,
 };
 
 export const MARKET: MarketData = {

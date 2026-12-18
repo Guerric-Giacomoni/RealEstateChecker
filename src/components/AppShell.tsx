@@ -1,10 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import Image from "next/image";
+import quartier from "@/assets/quartier.png";
+import "./dashboard.css";
 import { useApp } from "@/lib/store";
 import { buyVsRent } from "@/lib/finance";
 import { eur, eurM2, eurMonthSigned, pct, years as fmtYears } from "@/lib/format";
 import { AssumptionsRecap, PropertyCard } from "./AssumptionsPanel";
+import type { LibraryHandle } from "./AnalysisLibrary";
+import { Icon, type IconName } from "./Brand";
+import { SiteHeader, SiteFooter } from "./SiteChrome";
 import { Landing } from "./Landing";
 import { Onboarding } from "./Onboarding";
 import { PartnersSection } from "./PartnersSection";
@@ -17,22 +23,19 @@ import { TabHypotheses } from "./tabs/TabHypotheses";
 
 type TabId = "bien" | "rentabilite" | "acheter" | "marche" | "hypotheses";
 
-const ALL_TABS: { id: TabId; label: string; icon: string }[] = [
-  { id: "bien", label: "Le bien", icon: "🏠" },
-  { id: "acheter", label: "Acheter ou louer", icon: "⚖️" },
-  { id: "rentabilite", label: "Rentabilité locative", icon: "📈" },
-  { id: "marche", label: "Marché & quartier", icon: "📍" },
-  { id: "hypotheses", label: "Hypothèses du projet", icon: "⚙️" },
+const ALL_TABS: { id: TabId; label: string; icon: IconName }[] = [
+  { id: "bien", label: "Le bien", icon: "home" },
+  { id: "acheter", label: "Acheter ou louer", icon: "compare" },
+  { id: "rentabilite", label: "Rentabilité locative", icon: "chart" },
+  { id: "marche", label: "Marché & quartier", icon: "map" },
+  { id: "hypotheses", label: "Hypothèses du projet", icon: "sliders" },
 ];
 
 export function AppShell() {
-  const { onboarded } = useApp();
-  // Paste-a-URL landing runs once before onboarding; "démo" or a successful
-  // scrape flips `started` and hands off to the onboarding wizard.
-  const [started, setStarted] = useState(false);
-  if (!started && !onboarded) return <Landing onReady={() => setStarted(true)} />;
-  if (!onboarded) return <Onboarding />;
-  return <Dashboard />;
+  const { onboarded, analysisVersion } = useApp();
+  if (!analysisVersion) return <Landing />;
+  if (!onboarded) return <Onboarding key={analysisVersion} />;
+  return <Dashboard key={analysisVersion} />;
 }
 
 /* ================================================================== */
@@ -62,7 +65,9 @@ async function exportToPdf(filename: string) {
       backgroundColor: "#ffffff",
       useCORS: true,
       logging: false,
-      ignoreElements: (n) => (n as HTMLElement).classList?.contains("leaflet-container"),
+      // Avoid cloning the interactive dashboard and every other tab for each page.
+      ignoreElements: (n) => n.matches(".leaflet-container, .dashboard > main, .home-header, .home-foot")
+        || (n.classList.contains("export-page") && n !== pages[i]),
     });
     const img = canvas.toDataURL("image/jpeg", 0.9);
     const ih = (canvas.height * cw) / canvas.width;
@@ -96,7 +101,7 @@ const renderTab = (id: TabId) =>
   );
 
 function Dashboard() {
-  const { profile, showOther, setShowOther } = useApp();
+  const { profile, showOther, setShowOther, market } = useApp();
   const isResidence = profile === "residence";
   // Opens a full-screen, responsive preview of the report; the PDF is only
   // generated when the user taps the floating print button.
@@ -120,69 +125,82 @@ function Dashboard() {
       ? "acheter"
       : "rentabilite";
 
-  const otherLabel = isResidence
-    ? "Analyser aussi en investissement locatif"
-    : "Comparer aussi acheter vs louer";
+  const library = useRef<LibraryHandle>(null);
+  const tabBar = useRef<HTMLDivElement>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
+
+  function jump(id: TabId) {
+    setTab(id);
+    setRecapOpen(false);
+    if (tabBar.current && tabBar.current.getBoundingClientRect().top <= 0) {
+      tabBar.current.scrollIntoView();
+    }
+  }
 
   return (
-    <div className="app-root min-h-screen">
-      <TopBar onExport={() => setExporting(true)} exporting={exporting} />
-      <SummaryStrip onJump={setTab} />
+    <div className="app-root home dashboard" id="accueil">
+      <SiteHeader saveRef={library} />
+      <main>
+        <DashboardHero onSave={() => library.current?.save()} onExport={() => setExporting(true)} exporting={exporting} />
+        <SummaryStrip onJump={jump} />
 
-      {/* Tabs */}
-      <div className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur">
-        <div className="mx-auto flex max-w-[1560px] items-center gap-4 px-5">
-          <nav className="no-scrollbar flex gap-1 overflow-x-auto overflow-y-hidden">
-            {tabs.map((t) => {
-              const active = t.id === activeTab;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`relative whitespace-nowrap px-4 py-3 text-[13.5px] font-medium transition ${
-                    active ? "text-navy-700" : "text-muted hover:text-slate-700"
-                  }`}
-                >
-                  <span className="mr-1.5">{t.icon}</span>
-                  {t.label}
-                  {active && (
-                    <span className="absolute inset-x-2 bottom-0 h-[2.5px] rounded-t bg-navy-600" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-          <button
-            onClick={() => setShowOther(!showOther)}
-            className="ml-auto hidden shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-navy-600 transition hover:bg-navy-50 lg:block"
-          >
-            {showOther ? "Masquer l'autre analyse" : `+ ${otherLabel}`}
-          </button>
-        </div>
-      </div>
+        <div ref={tabBar}>
+          <div className="report-nav">
+            <div className="home-wrap">
+              <nav aria-label="Onglets de l’analyse" className="no-scrollbar">
+                {tabs.map((t) => (
+                  <button
+                    key={t.id}
+                    aria-current={t.id === activeTab ? "true" : undefined}
+                    onClick={() => jump(t.id)}
+                  >
+                    <Icon name={t.icon} size={17} /> {t.label}
+                  </button>
+                ))}
+              </nav>
+              <button
+                className="report-mode"
+                aria-pressed={showOther}
+                onClick={() => {
+                  if (showOther && tab === (isResidence ? "rentabilite" : "acheter")) {
+                    jump(isResidence ? "acheter" : "rentabilite");
+                  }
+                  setShowOther(!showOther);
+                }}
+              >
+                <Icon name={showOther ? "close" : "plus"} size={16} />
+                {showOther ? "Masquer l’autre analyse" : isResidence ? "Ajouter l’analyse locative" : "Comparer achat et location"}
+              </button>
+            </div>
+          </div>
 
-      {/* Body */}
-      <main className="mx-auto max-w-[1560px] px-5 py-5">
-        <div className="grid gap-5 xl:grid-cols-[318px_minmax(0,1fr)]">
-          <aside className="thin-scroll space-y-4 xl:sticky xl:top-[60px] xl:max-h-[calc(100vh-72px)] xl:overflow-y-auto xl:pb-4">
-            <PropertyCard />
-            <AssumptionsRecap onEdit={() => setTab("hypotheses")} />
-          </aside>
+          <div className="home-wrap report-grid">
+            <aside>
+              <button className="recap-toggle" onClick={() => setRecapOpen(!recapOpen)}
+                aria-controls="report-recap" aria-expanded={recapOpen}>
+                <Icon name="home" /> Détails du bien et hypothèses <Icon name="chevron" />
+              </button>
+              <div id="report-recap" data-open={recapOpen}>
+                <PropertyCard />
+                <AssumptionsRecap onEdit={() => jump("hypotheses")} />
+              </div>
+            </aside>
 
-          <div className="min-w-0">
-            {renderTab(activeTab)}
-
-            {/* Masqué pour l'instant — remettre `true` pour réafficher. */}
-            {false && <PartnersSection />}
+            <div className="report-tab" aria-label={tabs.find(t => t.id === activeTab)?.label} role="region">
+              {renderTab(activeTab)}
+              {/* Masqué pour l'instant — remettre `true` pour réafficher. */}
+              {false && <PartnersSection />}
+            </div>
           </div>
         </div>
 
-        <footer className="mt-8 border-t border-line pt-5 text-[11.5px] leading-relaxed text-faint">
-          Toutes les données affichées sont fictives et servent à valider la maquette. Les
-          calculs (crédit, cash-flow, rendement, projections, achat vs location) sont en
-          revanche réels et se recalculent en direct à partir des hypothèses du projet.
-        </footer>
+        <p className="home-wrap report-disclaimer">
+          {market
+            ? "Démonstration · Ce bien et certaines données sont fictifs. Les calculs utilisent les hypothèses affichées."
+            : "Les résultats dépendent des informations du bien, des données publiques disponibles et de vos hypothèses. Vérifiez les montants et les charges avant toute décision."}
+        </p>
       </main>
+      <SiteFooter />
 
       {exporting && <ExportDocument tabs={tabs} onClose={() => setExporting(false)} />}
     </div>
@@ -197,31 +215,35 @@ function ExportDocument({
   tabs,
   onClose,
 }: {
-  tabs: { id: TabId; label: string; icon: string }[];
+  tabs: { id: TabId; label: string; icon: IconName }[];
   onClose: () => void;
 }) {
   const { property } = useApp();
   const [generating, setGenerating] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const download = async () => {
     if (generating) return;
     setGenerating(true);
+    setFailed(false);
     try {
       const slug = (property.city || "rapport").toLowerCase().replace(/[^a-z0-9]+/g, "-");
       await exportToPdf(`immocheck-${slug}.pdf`);
     } catch (e) {
       console.error("[export]", e);
+      setFailed(true);
     } finally {
       setGenerating(false);
     }
   };
 
   return (
-    <div className="export-overlay fixed inset-0 z-[200] overflow-auto bg-white">
+    <div className="export-overlay fixed inset-0 z-[200] isolate overflow-auto bg-white">
       {/* Preview toolbar */}
       <div className="no-print sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-4 py-2 backdrop-blur sm:px-6">
         <div className="min-w-0 truncate text-[13px] font-medium text-ink">
-          Aperçu du rapport · {tabs.length} onglet{tabs.length > 1 ? "s" : ""}
+          {failed ? <span role="alert" className="text-bad">Échec de l’export PDF. Réessayez.</span>
+            : <>Aperçu du rapport · {tabs.length} onglet{tabs.length > 1 ? "s" : ""}</>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -250,8 +272,8 @@ function ExportDocument({
         </div>
         {tabs.map((t) => (
           <section key={t.id} className="export-page mb-8">
-            <h2 className="mb-3 border-b border-line pb-1 text-[16px] font-semibold text-navy-700">
-              {t.icon} {t.label}
+            <h2 className="mb-3 flex items-center gap-2 border-b border-line pb-1 text-[16px] font-semibold text-navy-700">
+              <Icon name={t.icon} /> {t.label}
             </h2>
             {renderTab(t.id)}
           </section>
@@ -282,157 +304,93 @@ function ExportDocument({
 
 /* ================================================================== */
 
-function TopBar({ onExport, exporting }: { onExport: () => void; exporting: boolean }) {
-  const { restartOnboarding } = useApp();
+function DashboardHero({ onSave, onExport, exporting }: {
+  onSave: () => void;
+  onExport: () => void;
+  exporting: boolean;
+}) {
+  const { property, a, market } = useApp();
+  const [search, setSearch] = useState(false);
 
   return (
-    <header className="border-b border-line bg-white">
-      <div className="mx-auto flex max-w-[1560px] flex-wrap items-center gap-4 px-5 py-3">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-navy-700 text-[15px] text-white">
-            ⌂
-          </span>
-          <div className="leading-tight">
-            <div className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
-              Immo<span className="text-navy-600">Check</span>
-            </div>
-            <div className="text-[10.5px] text-faint">Analyse d&apos;annonces immobilières</div>
+    <section className="home-hero report-hero" aria-labelledby="report-title">
+      <div className="home-picture">
+        <Image src={quartier} alt="" fill sizes="(max-width: 760px) 100vw, 56vw" />
+      </div>
+      <div className="home-wrap">
+        <div className="report-intro">
+          <div className="report-eyebrow">
+            Mon analyse {market && <span>Démonstration</span>}
+          </div>
+          <h1 id="report-title">{property.type} <em>{a.surface} m²</em></h1>
+          <div className="report-address">
+            <span><Icon name="pin" size={16} /> {[property.address, [property.postalCode, property.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</span>
+            {property.rooms > 0 && <span>{property.rooms} pièce{property.rooms > 1 ? "s" : ""}</span>}
+          </div>
+          <div className="report-actions">
+            <button type="button" onClick={onSave}><Icon name="bookmark" size={16} />Enregistrer</button>
+            <button type="button" onClick={onExport} disabled={exporting}><Icon name="document" size={16} />Exporter</button>
+            <button type="button" onClick={() => setSearch(!search)} aria-expanded={search} aria-controls="report-link">
+              <Icon name={search ? "close" : "link"} size={16} />{search ? "Fermer" : "Analyser une annonce"}
+            </button>
+          </div>
+          <div id="report-link" hidden={!search}>
+            <UrlSearchBar variant="bar" />
           </div>
         </div>
-
-        <UrlSearchBar variant="bar" />
-
-        <div className="flex items-center gap-2">
-          {/* Masqué — remettre `true` pour réafficher « Mon projet ». */}
-          {false && (
-            <button
-              onClick={restartOnboarding}
-              className="rounded-lg border border-line px-3 py-2 text-[12.5px] font-medium text-slate-600 transition hover:bg-slate-50"
-            >
-              Mon projet
-            </button>
-          )}
-          <button
-            onClick={onExport}
-            disabled={exporting}
-            className="rounded-lg border border-line px-3 py-2 text-[12.5px] font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
-          >
-            {exporting ? "Préparation…" : "Exporter"}
-          </button>
-        </div>
       </div>
-    </header>
+    </section>
   );
 }
-
-/* ================================================================== */
 
 function SummaryStrip({ onJump }: { onJump: (t: TabId) => void }) {
   const { a, d, comps, scoring, profile, showOther } = useApp();
   const model = useMemo(() => buyVsRent(a, 30), [a]);
   const isResidence = profile === "residence";
+  const delta = comps.priceVsComps;
+  const verdict = scoring.verdict === "GOOD" ? "Bonne affaire"
+    : scoring.verdict === "BORDERLINE" ? "À la limite" : "Mauvaise affaire";
 
-  const verdictStyle =
-    scoring.verdict === "GOOD"
-      ? { label: "BONNE AFFAIRE", cls: "bg-pos text-white" }
-      : scoring.verdict === "BORDERLINE"
-        ? { label: "À LA LIMITE", cls: "bg-warn text-white" }
-        : { label: "MAUVAISE AFFAIRE", cls: "bg-bad text-white" };
-
-  const rentalBlock = (
-    <button
-      key="rental"
-      onClick={() => onJump("rentabilite")}
-      className="group flex items-center gap-4 rounded-xl border border-line px-4 py-2.5 text-left transition hover:border-navy-300 hover:bg-navy-50/40 lg:border-0 lg:border-l lg:border-line lg:px-0 lg:pl-8 lg:hover:bg-transparent"
-    >
-      <div className="min-w-0 flex-1">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-faint">
-          Investissement locatif
-        </div>
-        <div className="mt-0.5 flex items-baseline gap-3">
-          <span
-            className={`tnum text-[19px] font-semibold ${
-              d.monthlyCashFlow >= 0 ? "text-pos" : "text-bad"
-            }`}
-          >
-            {eurMonthSigned(d.monthlyCashFlow)}
-          </span>
-          <span className="text-[12.5px] text-muted">rendement net {pct(d.netYield)}</span>
-        </div>
-      </div>
-      <div className="flex shrink-0 flex-col items-end gap-1">
-        <span
-          className={`rounded-full px-2.5 py-1 text-[10.5px] font-bold tracking-wide ${verdictStyle.cls}`}
-        >
-          {verdictStyle.label}
-        </span>
-        <span className="tnum text-[11px] text-faint">{scoring.score}/100</span>
-      </div>
-    </button>
-  );
-
-  const residenceBlock = (
-    <button
-      key="residence"
-      onClick={() => onJump("acheter")}
-      className="group flex items-center gap-4 rounded-xl border border-line px-4 py-2.5 text-left transition hover:border-navy-300 hover:bg-navy-50/40 lg:border-0 lg:border-l lg:border-line lg:px-0 lg:pl-8 lg:hover:bg-transparent"
-    >
-      <div className="min-w-0 flex-1">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-faint">
-          Résidence principale
-        </div>
-        <div className="mt-0.5 flex items-baseline gap-3">
-          <span className="tnum text-[19px] font-semibold text-navy-700">
-            {model.breakEvenYears ? fmtYears(model.breakEvenYears) : "> 30 ans"}
-          </span>
-          <span className="text-[12.5px] text-muted">avant que l&apos;achat gagne</span>
-        </div>
-      </div>
-      <span className="shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-navy-500">
-        →
+  const rental = (
+    <button className="summary-item" onClick={() => onJump("rentabilite")}>
+      <span className="summary-icon"><Icon name="chart" size={22} /></span>
+      <span>
+        <span className="summary-label">Investissement locatif</span>
+        <strong className={d.monthlyCashFlow >= 0 ? "text-pos" : "text-bad"}>{eurMonthSigned(d.monthlyCashFlow)}</strong>
+        <span className="summary-detail">Rendement net {pct(d.netYield)}</span>
+        <span className="summary-detail">{verdict} · {scoring.score}/100</span>
       </span>
+      <Icon name="arrow" />
     </button>
   );
 
-  const blocks = isResidence
-    ? showOther
-      ? [residenceBlock, rentalBlock]
-      : [residenceBlock]
-    : showOther
-      ? [rentalBlock, residenceBlock]
-      : [rentalBlock];
+  const residence = (
+    <button className="summary-item" onClick={() => onJump("acheter")}>
+      <span className="summary-icon"><Icon name="compare" size={22} /></span>
+      <span>
+        <span className="summary-label">Résidence principale</span>
+        <strong>{model.breakEvenYears ? fmtYears(model.breakEvenYears) : "> 30 ans"}</strong>
+        <span className="summary-detail">avant que l’achat devienne avantageux</span>
+      </span>
+      <Icon name="arrow" />
+    </button>
+  );
 
   return (
-    <div className="border-b border-line bg-white">
-      <div className="mx-auto max-w-[1560px] px-5 py-4">
-        <div
-          className={`grid gap-4 lg:gap-8 ${
-            blocks.length > 1 ? "lg:grid-cols-[1.1fr_1fr_1fr]" : "lg:grid-cols-[1.1fr_1fr]"
-          }`}
-        >
-          {/* Prix */}
-          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className="tnum text-[30px] font-semibold leading-none tracking-[-0.025em] text-ink">
-              {eur(a.purchasePrice)}
-            </span>
-            <span className="tnum text-[15px] font-medium text-muted">{eurM2(d.pricePerM2)}</span>
-            <span
-              className={`tnum rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${
-                comps.priceVsComps > 3
-                  ? "bg-bad-soft text-bad"
-                  : comps.priceVsComps < -3
-                    ? "bg-pos-soft text-pos"
-                    : "bg-warn-soft text-warn"
-              }`}
-            >
-              {comps.priceVsComps > 0 ? "+" : ""}
-              {pct(comps.priceVsComps)} vs comparables
-            </span>
-          </div>
-
-          {blocks}
-        </div>
+    <section className="home-wrap report-summary tnum" aria-label="Chiffres clés">
+      <div className="summary-item">
+        <span className="summary-icon"><Icon name="home" size={22} /></span>
+        <span>
+          <span className="summary-label">Prix du bien</span>
+          <strong>{eur(a.purchasePrice)}</strong>
+          <span className="summary-detail">{eurM2(d.pricePerM2)}</span>
+          {delta != null && <span className={`summary-detail ${delta > 3 ? "text-bad" : delta < -3 ? "text-pos" : "text-warn"}`}>
+            {delta > 0 ? "+" : ""}{pct(delta)} vs comparables
+          </span>}
+        </span>
       </div>
-    </div>
+      {isResidence ? residence : rental}
+      {showOther && (isResidence ? rental : residence)}
+    </section>
   );
 }

@@ -6,12 +6,16 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { COMPARABLES, DEFAULTS, MARKET, PROPERTY, RENT_COMPARABLES } from "./mock";
-import { pointInPolygon, type Ring } from "./geo";
-import { derive, scoreDeal, stats } from "./finance";
+import type { SavedAnalysis } from "./saved";
+import { propertyAssumptions } from "./assumptions";
+import { fetchSales } from "./dvf-client";
+import { type Ring } from "./geo";
+import { compareProperty, derive, scoreDeal } from "./finance";
 import { startScrapeClient, pollScrapeClient, ScrapeClientError } from "./scrape-client";
 import type {
   Assumptions,
@@ -97,44 +101,24 @@ async function fetchPriceHistory(code: string): Promise<PriceHistory | null> {
 }
 
 /** Fetch lycées + bac results (Éducation nationale) for a commune code. */
-async function fetchSchools(code: string): Promise<Lycee[]> {
+async function fetchSchools(code: string): Promise<Lycee[] | null> {
   try {
     const res = await fetch(`/api/schools/${code}`);
-    if (!res.ok) return [];
-    return (await res.json()).lycees ?? [];
+    if (!res.ok) return null;
+    return (await res.json()).lycees ?? null;
   } catch {
-    return [];
+    return null;
   }
 }
 
 /** Fetch FINESS health establishments within a radius of a point. */
-async function fetchHospitals(lat: number, lon: number, radiusKm: number): Promise<Hospital[]> {
+async function fetchHospitals(lat: number, lon: number, radiusKm: number): Promise<Hospital[] | null> {
   try {
     const res = await fetch(`/api/hospitals?lat=${lat}&lon=${lon}&radius=${radiusKm}`);
-    if (!res.ok) return [];
-    return (await res.json()).hospitals ?? [];
+    if (!res.ok) return null;
+    return (await res.json()).hospitals ?? null;
   } catch {
-    return [];
-  }
-}
-
-/** Fetch real past-sold comparables (DVF) — by radius around a point if given,
- *  else across the whole postal code. */
-async function fetchDvfComps(
-  cp: string,
-  type: string,
-  surface: number,
-  point?: { lat: number; lon: number; radiusKm: number },
-): Promise<DvfComp[]> {
-  try {
-    const qs = point
-      ? `lat=${point.lat}&lon=${point.lon}&radius=${point.radiusKm}&type=${encodeURIComponent(type)}`
-      : `cp=${cp}&type=${encodeURIComponent(type)}&surface=${surface}`;
-    const res = await fetch(`/api/dvf/comparables?${qs}`);
-    if (!res.ok) return [];
-    return (await res.json()).comps ?? [];
-  } catch {
-    return [];
+    return null;
   }
 }
 
@@ -165,12 +149,6 @@ async function geocodeAddress(
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const POLL_INTERVAL_MS = 3000;
 const POLL_DEADLINE_MS = 240_000; // give up after ~4 min
-
-/** Broad house detection — villa, chalet, mas… count as houses, not flats. */
-const isHouseType = (type: string) =>
-  /maison|villa|ch[aâ]let|\bmas\b|ferme|propri[ée]t[ée]|pavillon|long[èe]re|manoir|b[aâ]tisse/i.test(
-    type || "",
-  );
 
 /** A user-drawn area on the map: a polygon ring of [lat, lon] points. */
 export type DrawnArea = Ring;
@@ -206,7 +184,14 @@ type Ctx = {
   showOther: boolean;
   setShowOther: (v: boolean) => void;
 
-  market: typeof MARKET;
+  returnHome: () => void;
+  savedId: string | null;
+  setSavedId: (id: string | null) => void;
+  openAnalysis: (entry: SavedAnalysis) => void;
+  analysisVersion: number;
+  startDemo: () => void;
+  market: typeof MARKET | null;
+  localVacancy: number | null;
   property: Property;
   /** Currently-listed comparable properties (SeLoger). */
   comparables: Comparable[];
@@ -220,8 +205,7 @@ type Ctx = {
   saleComps: DvfComp[];
   /** True while the DVF lookup is in flight. */
   saleCompsLoading: boolean;
-  /** DVF comps restricted to the drawn area (else all of saleComps). */
-  visibleSaleComps: DvfComp[];
+  saleCompsError: boolean;
   /** Radius (km) around the exact address for DVF comps; null = whole postal code. */
   radiusKm: number | null;
   setRadiusKm: (v: number | null) => void;
@@ -239,7 +223,7 @@ type Ctx = {
   /** True while the SSMSI lookup is in flight. */
   crimeLoading: boolean;
   /** Lycées (GT) + bac results for the commune. */
-  schools: Lycee[];
+  schools: Lycee[] | null;
   /** True while the Éducation nationale lookup is in flight. */
   schoolsLoading: boolean;
   /** Yearly average €/m² (DVF indicators) for the commune; null until loaded. */
@@ -251,7 +235,7 @@ type Ctx = {
   /** True while the Géorisques lookup is in flight. */
   risksLoading: boolean;
   /** FINESS health establishments within ~15 km of the property. */
-  hospitals: Hospital[];
+  hospitals: Hospital[] | null;
   /** True while the FINESS lookup is in flight. */
   hospitalsLoading: boolean;
   /**
@@ -261,31 +245,27 @@ type Ctx = {
   startScrape: (url: string) => Promise<void>;
   /** Populate the analysis from manually-typed data (no scrape, no comparables). */
   applyManualEntry: (entry: ManualEntry) => void;
-  comps: {
-    salePerM2: ReturnType<typeof stats>;
-    salePrices: ReturnType<typeof stats>;
-    rentPerM2: ReturnType<typeof stats>;
-    suggestedRent: number;
-    priceVsComps: number;
-    rentVsComps: number;
-  };
+  comps: ReturnType<typeof compareProperty>;
   scoring: ReturnType<typeof scoreDeal>;
 };
 
 const AppCtx = createContext<Ctx | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [a, setA] = useState<Assumptions>(DEFAULTS);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [analysisVersion, setAnalysisVersion] = useState(0);
+  const [mode, setMode] = useState<"demo" | "real" | null>(null);
+  const market = mode === "demo" ? MARKET : null;
+  const run = useRef(0);
+  const [a, setA] = useState(() => propertyAssumptions(0, 0, ""));
   // Snapshot of the assumptions as first established (onboarding + the loaded
   // listing). "Réinitialiser" restores this, not the demo defaults.
-  const [baseline, setBaseline] = useState<Assumptions>(DEFAULTS);
+  const [baseline, setBaseline] = useState<Assumptions>(a);
   const [property, setProperty] = useState<Property>(PROPERTY);
-  const [comparables, setComparables] = useState<Comparable[]>(COMPARABLES);
+  const [comparables, setComparables] = useState<Comparable[]>([]);
   const [comparablesLoading, setComparablesLoading] = useState(false);
-  const [rentComparables, setRentComparables] = useState<Comparable[]>(RENT_COMPARABLES);
+  const [rentComparables, setRentComparables] = useState<Comparable[]>([]);
   const [rentComparablesLoading, setRentComparablesLoading] = useState(false);
-  const [saleComps, setSaleComps] = useState<DvfComp[]>([]);
-  const [saleCompsLoading, setSaleCompsLoading] = useState(false);
   // null = whole postal code; a number = radius (km) around the exact address.
   const [radiusKm, setRadiusKm] = useState<number | null>(null);
   // A polygon the user drew on the DVF map (null = no drawn area). When set,
@@ -297,15 +277,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [crimeLoading, setCrimeLoading] = useState(false);
   const [priceHistory, setPriceHistory] = useState<PriceHistory | null>(null);
   const [priceLoading, setPriceLoading] = useState(false);
-  const [schools, setSchools] = useState<Lycee[]>([]);
+  const [schools, setSchools] = useState<Lycee[] | null>(null);
   const [schoolsLoading, setSchoolsLoading] = useState(false);
   const [risks, setRisks] = useState<GeoRisks | null>(null);
   const [risksLoading, setRisksLoading] = useState(false);
-  const [hospitals, setHospitals] = useState<Hospital[]>([]);
+  const [hospitals, setHospitals] = useState<Hospital[] | null>(null);
   const [hospitalsLoading, setHospitalsLoading] = useState(false);
   const [profile, setProfileState] = useState<Profile | null>(null);
   const [onboarded, setOnboarded] = useState(false);
   const [showOther, setShowOther] = useState(false);
+
+  const loadProperty = useCallback((p: Property, values: Assumptions, demo: boolean) => {
+    setAnalysisVersion((v) => v + 1);
+    setSavedId(null);
+    setMode(demo ? "demo" : "real");
+    setProperty(p);
+    setA(values);
+    setBaseline(values);
+    setComparables(demo ? COMPARABLES : []);
+    setRentComparables(demo ? RENT_COMPARABLES : []);
+    setComparablesLoading(false);
+    setRentComparablesLoading(false);
+    setRadiusKm(null);
+    setDrawnArea(null);
+    setMarketStats(null);
+    setPriceHistory(null);
+    setCrime(null);
+    setSchools(null);
+    setRisks(null);
+    setHospitals(null);
+    setProfileState(null);
+    setShowOther(false);
+    setOnboarded(false);
+  }, []);
+
+  // Restore inputs and listing data. The normal effects fetch fresh local statistics
+  // and DVF sales, so a saved analysis does not need to store thousands of map rows.
+  const openAnalysis = useCallback((entry: SavedAnalysis) => {
+    run.current++;
+    loadProperty(entry.property, entry.assumptions, entry.demo);
+    setSavedId(entry.id);
+    setProfileState(entry.profile);
+    setShowOther(entry.showOther);
+    setRadiusKm(entry.radiusKm);
+    setDrawnArea(entry.drawnArea);
+    setComparables(entry.comparables);
+    setRentComparables(entry.rentComparables);
+    setOnboarded(true);
+  }, [loadProperty]);
+
+  const returnHome = useCallback(() => {
+    run.current++;
+    setMode(null);
+    setSavedId(null);
+    setAnalysisVersion(0);
+    setOnboarded(false);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const startDemo = useCallback(() => {
+    run.current++;
+    loadProperty(PROPERTY, DEFAULTS, true);
+  }, [loadProperty]);
 
   const set = useCallback(
     <K extends keyof Assumptions>(key: K, value: Assumptions[K]) =>
@@ -318,23 +351,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Geocode a free-text address (Base Adresse Nationale) and set it as the
   // subject location — adds the map pin and enables radius-based comparables.
   const setExactAddress = useCallback(async (query: string) => {
+    const current = run.current;
     const g = await geocodeAddress(query);
-    if (!g) return null;
+    if (!g || current !== run.current) return null;
     setProperty((prev) => ({ ...prev, address: g.label, latitude: g.lat, longitude: g.lon }));
     return { lat: g.lat, lon: g.lon };
   }, []);
 
   const startScrape = useCallback((rawUrl: string) => {
+    const current = ++run.current;
     return new Promise<void>((resolve, reject) => {
       let subjectApplied = false;
       let settled = false;
 
       const applySubject = (p: Property, assumptions: Partial<Assumptions>) => {
+        if (!(p.askingPrice > 0 && p.surface > 0)) {
+          throw new ScrapeClientError("Prix ou surface manquant. Saisissez les informations manuellement.");
+        }
         subjectApplied = true;
-        setProperty(p);
-        const applied = { ...assumptions, isHouse: isHouseType(p.type) };
-        setA((prev) => ({ ...prev, ...applied }));
-        setBaseline((prev) => ({ ...prev, ...applied })); // this is the reset target
+        loadProperty(p, propertyAssumptions(p.askingPrice, p.surface, p.type, assumptions), false);
+        setComparablesLoading(true);
+        setRentComparablesLoading(true);
         if (!settled) {
           settled = true;
           resolve(); // subject is ready — the UI can advance
@@ -353,37 +390,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
 
       (async () => {
-        setComparables([]); // clear any stale/demo comparables
-        setRentComparables([]);
         try {
           const { runId, datasetId, source } = await startScrapeClient(rawUrl);
-          setComparablesLoading(source === "seloger");
-          setRentComparablesLoading(source === "seloger");
           const deadline = Date.now() + POLL_DEADLINE_MS;
 
           // The run pushes records in order: subject → sale comps → rent comps.
           // Apply the subject immediately, then keep polling until the run ends
           // so both comparable sets fill in.
-          for (;;) {
+          while (current === run.current) {
             const poll = await pollScrapeClient(runId, datasetId, source, rawUrl).catch((e) => {
               // Tolerate a transient poll hiccup unless we're out of time.
               if (Date.now() > deadline) throw e;
               return null;
             });
 
+            if (current !== run.current) break;
             if (poll) {
               if (poll.property && !subjectApplied) applySubject(poll.property, poll.assumptions ?? {});
-              if (poll.comparables.length) {
+              if (subjectApplied && poll.comparables.length) {
                 setComparables(poll.comparables);
                 setComparablesLoading(false);
               }
-              if (poll.rentComparables.length) {
+              if (subjectApplied && poll.rentComparables.length) {
                 setRentComparables(poll.rentComparables);
                 setRentComparablesLoading(false);
               }
               if (poll.done) {
-                setComparables(poll.comparables);
-                setRentComparables(poll.rentComparables);
+                if (subjectApplied) {
+                  setComparables(poll.comparables);
+                  setRentComparables(poll.rentComparables);
+                }
                 stopLoading();
                 if (!subjectApplied) {
                   throw new ScrapeClientError(
@@ -403,15 +439,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
             }
             await sleep(POLL_INTERVAL_MS);
           }
+          reject(new ScrapeClientError("Analyse remplacée."));
         } catch (e) {
-          fail(e);
+          if (current === run.current) fail(e);
+          else reject(e);
         }
       })();
     });
-  }, []);
+  }, [loadProperty]);
 
   const applyManualEntry = useCallback((entry: ManualEntry) => {
-    setProperty({
+    run.current++;
+    const p: Property = {
       url: "",
       title: `${entry.type} — ${entry.surface} m²`,
       address: "",
@@ -435,25 +474,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       latitude: null,
       longitude: null,
       scrapedOn: new Date().toISOString().slice(0, 10),
-    });
-    // No comparables for a manual entry — clear the demo rows so the tables
-    // show their honest empty state rather than mismatched listings.
-    setComparables([]);
-    setRentComparables([]);
-    setComparablesLoading(false);
-    setRentComparablesLoading(false);
-    // Frais d'agence inclus → fees already in the price; hors honoraires → add
-    // a ~5% estimate the user can adjust in Hypothèses.
-    const agencyFees = entry.feesIncluded ? 0 : Math.round(entry.price * 0.05);
-    const entryValues = {
-      purchasePrice: entry.price,
-      surface: entry.surface,
-      agencyFees,
-      isHouse: isHouseType(entry.type),
     };
-    setA((prev) => ({ ...prev, ...entryValues }));
-    setBaseline((prev) => ({ ...prev, ...entryValues })); // reset target
-  }, []);
+    const agencyFees = entry.feesIncluded ? 0 : Math.round(entry.price * 0.05);
+    loadProperty(p, propertyAssumptions(entry.price, entry.surface, entry.type, { agencyFees }), false);
+  }, [loadProperty]);
 
   const finishOnboarding = useCallback((p: Profile, values: Partial<Assumptions>) => {
     setProfileState(p);
@@ -474,32 +498,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const d = useMemo(() => derive(a), [a]);
 
-  // Pull real DVF sold comparables. Radius mode (around the exact address) when
-  // a radius + coordinates are set, otherwise the whole postal code.
+  // Match responses to the active geometry. Never show a previous search while loading.
+  const search = useMemo(() => {
+    if (!mode) return null;
+    const type = a.isHouse ? "M" : "A";
+    if (drawnArea) return { polygons: [[drawnArea]], type };
+    const { latitude: lat, longitude: lon, postalCode: cp } = property;
+    if (radiusKm != null && lat != null && lon != null) return { lat, lon, radius: radiusKm, type };
+    return /^\d{5}$/.test(cp) ? { cp, type } : null;
+  }, [mode, property, a.isHouse, radiusKm, drawnArea]);
+  const [result, setResult] = useState<{ search: typeof search; rows: DvfComp[] | null }>();
+  const saleCompsLoading = !!search && result?.search !== search;
+  const saleCompsError = !!mode && (!search || (result?.search === search && result.rows === null));
+  const saleComps = useMemo(() => result?.search === search ? result.rows ?? [] : [], [search, result]);
+
   useEffect(() => {
-    const cp = property.postalCode;
-    const lat = property.latitude;
-    const lon = property.longitude;
-    const useRadius = radiusKm != null && lat != null && lon != null;
-    const t = setTimeout(() => {
-      if (!useRadius && !/^\d{5}$/.test(cp || "")) {
-        setSaleComps([]);
-        setSaleCompsLoading(false);
-        return;
-      }
-      setSaleCompsLoading(true);
-      const point = useRadius ? { lat: lat!, lon: lon!, radiusKm: radiusKm! } : undefined;
-      fetchDvfComps(cp, property.type, a.surface, point).then((rows) => {
-        setSaleComps(rows);
-        setSaleCompsLoading(false);
-      });
-    }, 250);
-    return () => clearTimeout(t);
-  }, [property.postalCode, property.type, a.surface, property.latitude, property.longitude, radiusKm]);
+    if (!search) return;
+    const controller = new AbortController();
+    fetchSales(search, controller.signal).then(
+      (rows) => { if (!controller.signal.aborted) setResult({ search, rows }); },
+      () => { if (!controller.signal.aborted) setResult({ search, rows: null }); },
+    );
+    return () => controller.abort();
+  }, [search]);
 
   // Local INSEE stats: resolve the commune's INSEE code (from the property or
   // its postal code + city) then fetch population + income.
   useEffect(() => {
+    if (!mode) return;
     let cancelled = false;
     const codeInsee = property.codeInsee;
     const postalCode = property.postalCode;
@@ -514,7 +540,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setCrimeLoading(false);
         setPriceHistory(null);
         setPriceLoading(false);
-        setSchools([]);
+        setSchools(null);
         setSchoolsLoading(false);
         return;
       }
@@ -546,11 +572,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [property.codeInsee, property.postalCode, property.city]);
+  }, [mode, property]);
 
   // Géorisques: resolve the commune code + a point (property coords, else the
   // commune centroid) then fetch the natural-risk summary.
   useEffect(() => {
+    if (!mode) return;
     let cancelled = false;
     const codeInsee = property.codeInsee;
     const lat0 = property.latitude;
@@ -571,7 +598,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!code || lat == null || lon == null) {
         setRisks(null);
         setRisksLoading(false);
-        setHospitals([]);
+        setHospitals(null);
         setHospitalsLoading(false);
         return;
       }
@@ -591,51 +618,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [property.codeInsee, property.latitude, property.longitude, property.postalCode, property.city]);
+  }, [mode, property]);
 
-  // DVF comps restricted to the drawn area (if any) — drives the map, table and
-  // all the sale stats below.
-  const visibleSaleComps = useMemo(
-    () =>
-      drawnArea && drawnArea.length >= 3
-        ? saleComps.filter(
-            (c) => c.lat != null && c.lon != null && pointInPolygon(c.lat, c.lon, drawnArea),
-          )
-        : saleComps,
-    [saleComps, drawnArea],
+  const comps = useMemo(
+    () => compareProperty(a, saleComps, rentComparables, market),
+    [a, saleComps, rentComparables, market],
   );
-
-  const comps = useMemo(() => {
-    // Sale stats come from real DVF sold transactions when available, else mock.
-    const saleSource =
-      visibleSaleComps.length > 0
-        ? visibleSaleComps.map((c) => ({ price: c.price, surface: c.surface }))
-        : MARKET.saleComps;
-    const salePerM2 = stats(saleSource.map((c) => c.price / c.surface));
-    const salePrices = stats(saleSource.map((c) => c.price));
-    // Rent stats come from scraped rental comparables when we have them
-    // (price = monthly rent, pricePerM2 = rent/m²), else the mock market.
-    const rentPerM2Values =
-      rentComparables.length > 0
-        ? rentComparables.map((c) => c.pricePerM2).filter((v) => v > 0)
-        : MARKET.rentComps.map((c) => c.rent / c.surface);
-    const rentPerM2 = stats(rentPerM2Values);
-    const suggestedRent = Math.round((rentPerM2.median * a.surface) / 5) * 5;
-    const priceVsComps =
-      salePerM2.median > 0 ? (d.pricePerM2 / salePerM2.median - 1) * 100 : 0;
-    const rentVsComps =
-      suggestedRent > 0 ? (a.monthlyRent / suggestedRent - 1) * 100 : 0;
-    return { salePerM2, salePrices, rentPerM2, suggestedRent, priceVsComps, rentVsComps };
-  }, [a.surface, a.monthlyRent, d.pricePerM2, rentComparables, visibleSaleComps]);
-
+  const localVacancy = marketStats?.housing?.vacancyRate ?? market?.vacancyHistory.at(-1)?.value ?? null;
   const scoring = useMemo(
-    () =>
-      scoreDeal(d, a, {
-        priceVsComps: comps.priceVsComps,
-        localVacancy: MARKET.vacancyHistory[MARKET.vacancyHistory.length - 1].value,
-        marketHealth: 62, // composite of population growth / income / demand
-      }),
-    [d, a, comps.priceVsComps],
+    () => scoreDeal(d, a, {
+      priceVsComps: comps.priceVsComps,
+      localVacancy,
+      marketHealth: market ? 62 : null,
+    }),
+    [d, a, comps.priceVsComps, localVacancy, market],
   );
 
   const value: Ctx = {
@@ -647,7 +643,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     restartOnboarding,
     showOther,
     setShowOther,
-    market: MARKET,
+    savedId, setSavedId, openAnalysis, analysisVersion, returnHome,
+    startDemo,
+    market,
+    localVacancy,
     property,
     comparables,
     comparablesLoading,
@@ -655,7 +654,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     rentComparablesLoading,
     saleComps,
     saleCompsLoading,
-    visibleSaleComps,
+    saleCompsError,
     radiusKm,
     setRadiusKm,
     drawnArea,
