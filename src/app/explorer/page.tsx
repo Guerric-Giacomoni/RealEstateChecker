@@ -1,5 +1,5 @@
 import Image from "next/image";
-import ville from "@/assets/ville.png";
+import panorama from "@/assets/panorama.png";
 import { Icon } from "@/components/Brand";
 import { SiteHeader, SiteFooter } from "@/components/SiteChrome";
 import { pageMetadata } from "@/lib/site";
@@ -22,7 +22,7 @@ export default function ExplorerPage() {
       <main>
         <section className="home-hero zone-hero" aria-labelledby="zone-title">
           <div className="home-picture">
-            <Image src={ville} alt="" fill preload sizes="(max-width: 760px) 100vw, 64vw" />
+            <Image src={panorama} alt="" fill preload sizes="(max-width: 760px) 100vw, 64vw" />
           </div>
           <div className="home-wrap">
             <div className="home-intro">

@@ -12,7 +12,7 @@
   font-weight: 650;
   letter-spacing: .1em;
   text-transform: uppercase;
-  color: var(--jade);
+  color: var(--accent);
 }
 
 .zone-content { position: relative; margin-top: -60px; padding-bottom: 64px; }
@@ -38,15 +38,15 @@
   margin-top: 8px;
   padding-inline: 13px;
   border-radius: 11px;
-  border: 1px solid #cfdcd7;
+  border: 1px solid #dadde6;
   font-size: 15px;
   font-weight: 400;
-  color: var(--forest);
+  color: var(--ink);
 }
-.zone-fields input:focus { outline: 3px solid #08795d20; border-color: var(--jade); }
-.zone-fields input::placeholder { color: #788780; }
+.zone-fields input:focus { outline: 3px solid #284fe120; border-color: var(--accent); }
+.zone-fields input::placeholder { color: #747888; }
 .zone-city { position: relative; min-width: 0; }
-.zone-city > svg { position: absolute; bottom: 15px; left: 13px; color: var(--jade); }
+.zone-city > svg { position: absolute; bottom: 15px; left: 13px; color: var(--accent); }
 .zone-city input { padding-left: 40px; }
 .zone-fields > button {
   display: flex;
@@ -56,12 +56,12 @@
   height: 48px;
   border-radius: 11px;
   padding-inline: 21px;
-  background: var(--jade);
+  background: var(--accent);
   color: white;
   font-size: 15px;
   font-weight: 600;
 }
-.zone-fields > button:enabled:hover { background: #075d4a; }
+.zone-fields > button:enabled:hover { background: #213fc4; }
 .zone-fields > button:disabled { opacity: .76; }
 .zone-guide.home-features {
   grid-template-columns: repeat(3, 1fr);

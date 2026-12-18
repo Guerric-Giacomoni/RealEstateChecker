@@ -59,12 +59,13 @@ export function UrlSearchBar({
             <Icon name="link" size={hero ? 20 : 16} />
           </span>
           <input
+            id={hero ? "analyser" : undefined}
             aria-label="Lien de l’annonce immobilière"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             autoFocus={autoFocus}
             disabled={loading}
-            placeholder={hero ? "Collez le lien d’une annonce" : "Collez l’URL d’une annonce SeLoger"}
+            placeholder={hero ? "Lien SeLoger ou Leboncoin" : "Collez le lien d’une annonce"}
             className={`w-full rounded-lg border border-line bg-canvas text-ink outline-none transition placeholder:text-faint focus:border-navy-400 focus:bg-white focus:ring-2 focus:ring-navy-100 disabled:opacity-60 ${
               hero ? "py-3 pl-10 pr-3 text-[15px]" : "py-2 pl-9 pr-3 text-[13px]"
             }`}
@@ -81,7 +82,7 @@ export function UrlSearchBar({
         </button>
       </form>
 
-      {status === "error" && <p className="mt-2 text-[12.5px] text-bad">{error}</p>}
+      {status === "error" && <p role="alert" className="mt-2 rounded-lg bg-bad-soft p-2 text-[12.5px] text-bad">{error}</p>}
 
       {loading && <AnalyseLoader />}
     </div>

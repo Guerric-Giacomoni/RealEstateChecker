@@ -1,5 +1,9 @@
 export const questions = [
   {
+    question: "Comment utiliser la carte des ventes immobilières ?",
+    answer: "Dans Carte des ventes, sélectionnez une commune et précisez vos critères. Affichez la carte, puis tracez un périmètre pour comparer les ventes DVF de 2025 et consulter le prix médian au m² de la zone. Le budget sert à distinguer les ventes par couleur.",
+  },
+  {
     question: "Comment analyser une annonce immobilière avec ImmoCheck ?",
     answer: "Collez le lien d’une annonce SeLoger ou Leboncoin, puis précisez votre projet, vos travaux et votre financement. Vous pouvez aussi saisir le prix, la surface et la commune à la main. Le tableau de bord présente le coût total, les ventes comparables et les résultats de votre simulation.",
   },

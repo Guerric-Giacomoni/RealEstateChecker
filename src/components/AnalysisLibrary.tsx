@@ -8,8 +8,8 @@ import { buyVsRent, derive } from "@/lib/finance";
 import { eur, eurM2, eurMonth, eurMonthSigned, fullDate, pct, years } from "@/lib/format";
 import { Icon } from "./Brand";
 
-const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-[#08795d] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#075d4a] disabled:opacity-45 disabled:cursor-not-allowed";
-const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-[#cddbd6] bg-white px-4 py-2.5 text-sm font-semibold text-[#163e35] hover:bg-[#f3faf6]";
+const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-[#19191c] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#304cf4] disabled:opacity-45 disabled:cursor-not-allowed";
+const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-[#dddfe6] bg-white px-4 py-2.5 text-sm font-semibold text-[#232432] hover:bg-[#f6f7fa]";
 const storageError = "Impossible d’accéder aux analyses. Vérifiez le stockage de ce navigateur et l’espace disponible.";
 
 type View = "save" | "list" | "compare" | "saved";
@@ -103,10 +103,10 @@ export function AnalysisLibrary({ saveRef }: { saveRef?: Ref<LibraryHandle> }) {
     <>
       <button type="button" className="home-library" onClick={() => show("list")}>
         <Icon name="bookmark" size={17}/>
-        Mes analyses{items.length > 0 && <span className="rounded-full bg-[#daf1e7] px-2 text-xs leading-5 text-[#075d4a]">{items.length}</span>}
+        Mes analyses{items.length > 0 && <span className="rounded-full bg-[#e8efff] px-2 text-xs leading-5 text-[#304cf4]">{items.length}</span>}
       </button>
       <dialog ref={dialog} aria-labelledby="library-title"
-        className={`fixed inset-0 m-auto max-h-[90dvh] w-[94vw] overflow-auto overscroll-contain rounded-2xl bg-white text-left text-ink shadow-2xl backdrop:bg-[#062820]/45 ${view === "compare" ? "max-w-6xl" : view === "list" ? "max-w-2xl" : "max-w-lg"}`}>
+        className={`fixed inset-0 m-auto max-h-[90dvh] w-[94vw] overflow-auto overscroll-contain rounded-2xl bg-white text-left text-ink shadow-2xl backdrop:bg-[#03051a]/45 ${view === "compare" ? "max-w-6xl" : view === "list" ? "max-w-2xl" : "max-w-lg"}`}>
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-4">
           <h2 id="library-title" className="text-xl font-semibold tracking-tight">
             {{ save: "Enregistrer l’analyse", list: "Mes analyses", compare: "Comparer les biens", saved: "Analyse enregistrée" }[view]}
@@ -143,7 +143,7 @@ export function AnalysisLibrary({ saveRef }: { saveRef?: Ref<LibraryHandle> }) {
             <>
               <p className="text-slate-600">Vos analyses restent sur ce navigateur. Effacer les données du site les supprime.</p>
               {items.length === 0 && !error && (
-                <div className="rounded-xl bg-[#f3f8f5] p-6 text-center">
+                <div className="rounded-xl bg-[#f5f7fc] p-6 text-center">
                   <strong>Aucune analyse enregistrée</strong>
                   <p className="mt-2 text-slate-600">Utilisez « Enregistrer » sur le tableau de bord de chaque bien pour les retrouver et les comparer ici.</p>
                 </div>
@@ -221,9 +221,9 @@ function Comparison({ entries, open }: { entries: SavedAnalysis[]; open: (item: 
     <div className="overflow-auto rounded-xl border border-line">
       <table className="tnum w-full border-collapse text-right text-[13px]">
         <caption className="sr-only">Comparaison des analyses enregistrées</caption>
-        <thead className="bg-[#ebf6f0] text-navy-800">
+        <thead className="bg-[#edf2ff] text-navy-800">
           <tr>
-            <th className="sticky left-0 w-36 bg-[#ebf6f0] p-3 text-left">Bien</th>
+            <th className="sticky left-0 w-36 bg-[#edf2ff] p-3 text-left">Bien</th>
             {columns.map(({entry}) => (
               <th key={entry.id} scope="col" className="min-w-40 max-w-64 break-words p-3">
                 {entry.demo && "Démo · "}{entry.name}

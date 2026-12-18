@@ -38,12 +38,13 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 export function Wordmark() {
   const { returnHome } = useApp();
   return (
-    <Link href="/" onClick={returnHome} aria-label="ImmoCheck, accueil" className="inline-flex items-center gap-2 text-[23px] font-bold tracking-[-0.06em] text-[#122f2b]">
-      <svg width="35" height="37" viewBox="0 0 36 38" fill="none" aria-hidden="true">
-        <path d="M3 17 18 4l15 13v13a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z" fill="#08795d"/>
-        <path d="m11 21 5 5 10-11" stroke="white" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"/>
+    <Link href="/" onClick={returnHome} aria-label="ImmoCheck, accueil" className="wordmark">
+      <svg width="32" height="32" viewBox="0 0 34 34" aria-hidden="true">
+        <rect width="34" height="34" rx="9" fill="#315BFF"/>
+        <path d="M7.5 15 17 7l9.5 8v9a2 2 0 0 1-2 2H10a2.5 2.5 0 0 1-2.5-2.5Z" fill="none" stroke="white" strokeWidth="2.3" strokeLinejoin="round"/>
+        <path d="m13 18 3 3 6-7" fill="none" stroke="white" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/>
       </svg>
-      <span>Immo<span className="text-[#08795d]">Check</span></span>
+      ImmoCheck
     </Link>
   );
 }

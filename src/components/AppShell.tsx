@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import quartier from "@/assets/quartier.png";
+import panorama from "@/assets/panorama.png";
 import "./dashboard.css";
 import { useApp } from "@/lib/store";
 import { buyVsRent } from "@/lib/finance";
@@ -315,7 +315,7 @@ function DashboardHero({ onSave, onExport, exporting }: {
   return (
     <section className="home-hero report-hero" aria-labelledby="report-title">
       <div className="home-picture">
-        <Image src={quartier} alt="" fill sizes="(max-width: 760px) 100vw, 56vw" />
+        <Image src={panorama} alt="" fill sizes="(max-width: 760px) 100vw, 56vw" />
       </div>
       <div className="home-wrap">
         <div className="report-intro">
