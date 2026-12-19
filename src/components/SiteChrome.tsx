@@ -89,7 +89,10 @@ export function SiteFooter() {
         </div>
         <div className="foot-base">
           <Wordmark />
-          <span>© {new Date().getFullYear()} ImmoCheck</span>
+          <div className="foot-credits">
+            <span>© {new Date().getFullYear()} ImmoCheck</span>
+            <span>Réalisé par <a href="https://www.odyssee-design.com/" target="_blank" rel="noopener noreferrer">Odyssée Design</a></span>
+          </div>
           <a href="#accueil">Haut de page ↑</a>
         </div>
       </div>

@@ -181,7 +181,9 @@
 .foot-directory a { display: block; width: fit-content; color: #bfc0ce; margin-top: 12px; font-size: 14px; }
 .foot-base { gap: 30px; font-size: 13px; padding: 32px 3%; color: #a4a5b6; border-top: 1px solid #ffffff20; }
 .foot-base .wordmark { color: white; }
-.foot-base a:last-child { margin-left: auto; }
+.foot-credits { display: flex; gap: 30px; }
+.foot-credits a { color: white; }
+.foot-base > a:last-child { margin-left: auto; }
 
 /* Compact illustration used behind the explorer and report titles */
 .home-hero { position: relative; isolation: isolate; overflow: hidden; background: var(--paper); }
@@ -265,6 +267,7 @@
   .foot-directory a { font-size: 13px; }
   .foot-base { flex-wrap: wrap; padding: 22px 0; gap: 14px; }
   .foot-base .wordmark { width: 100%; }
+  .foot-credits { flex-direction: column; gap: 4px; }
   .home-hero { display: flex; flex-direction: column-reverse; }
   .home-intro { width: 100%; }
   .home-picture { position: relative; width: 100%; mask-image: linear-gradient(transparent, black 28%); }
